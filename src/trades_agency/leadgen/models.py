@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class LeadSource(str, Enum):
+    GOOGLE_PLACES = "google_places"
+    TORONTO_OPEN_DATA = "toronto_open_data"
+    MANUAL = "manual"
+
+
+class Lead(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    place_id: str
+    name: str
+    category: str
+    city: str
+    source: LeadSource
+
+    phone: str | None = None
+    website: str | None = None
+    address: str | None = None
+    rating: float | None = Field(default=None, ge=0.0, le=5.0)
+    review_count: int = Field(default=0, ge=0)
+
+    fetched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @field_validator("name", "category", "city")
+    @classmethod
+    def _non_empty(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("must not be empty")
+        return v
