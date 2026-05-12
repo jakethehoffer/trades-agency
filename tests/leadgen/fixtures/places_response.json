@@ -1,0 +1,26 @@
+{
+  "places": [
+    {
+      "id": "ChIJ_aaa111",
+      "displayName": { "text": "Acme HVAC Services" },
+      "formattedAddress": "123 Queen St W, Toronto, ON M5H 2M9, Canada",
+      "nationalPhoneNumber": "(416) 555-1234",
+      "internationalPhoneNumber": "+1 416-555-1234",
+      "websiteUri": "https://acmehvac.ca",
+      "rating": 4.6,
+      "userRatingCount": 37
+    },
+    {
+      "id": "ChIJ_bbb222",
+      "displayName": { "text": "Mike's Heating & Cooling" },
+      "formattedAddress": "500 Dundas St E, Toronto, ON, Canada",
+      "internationalPhoneNumber": "+1 647-555-9876",
+      "rating": 4.2,
+      "userRatingCount": 12
+    },
+    {
+      "id": "ChIJ_ccc333",
+      "displayName": { "text": "BudgetAir Toronto" }
+    }
+  ]
+}
