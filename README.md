@@ -16,7 +16,7 @@ Copy-Item .env.example .env
 ## Run lead-gen for one category
 
 ```powershell
-python -m trades_agency.leadgen.cli run --category "HVAC contractor" --city Toronto
+python -m trades_agency.leadgen run --category "HVAC contractor" --city Toronto
 ```
 
 Output: `data/leads.db` (SQLite) and `data/leads-export.csv`.
