@@ -115,3 +115,16 @@ def test_lead_rejects_negative_photos_count():
             source=LeadSource.GOOGLE_PLACES,
             photos_count=-1,
         )
+
+
+def test_lead_has_canonical_lead_id_field_defaulting_to_none():
+    lead = Lead(
+        place_id="p1",
+        name="Acme",
+        category="HVAC contractor",
+        city="Toronto",
+        source=LeadSource.GOOGLE_PLACES,
+    )
+    assert lead.canonical_lead_id is None
+    lead2 = lead.model_copy(update={"canonical_lead_id": "other-place-id"})
+    assert lead2.canonical_lead_id == "other-place-id"

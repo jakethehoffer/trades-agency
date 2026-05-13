@@ -242,3 +242,116 @@ def test_save_reviews_empty_list_is_no_op(tmp_db_path: Path):
     store.save_reviews("p1", [])
     assert store.reviews_for("p1") == []
     store.close()
+
+
+def test_update_canonical_id_sets_and_preserves(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert(_lead("p2"))
+    store.update_canonical_id("p2", "p1")
+    rows = {r.place_id: r for r in store.all()}
+    assert rows["p1"].canonical_lead_id is None
+    assert rows["p2"].canonical_lead_id == "p1"
+    store.close()
+
+
+def test_upsert_score_inserts_and_replaces(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_score(
+        "p1", lane1_score=80, lane3_score=30, lane="lane1",
+        qualified=True, score=80,
+    )
+    s = store.get_score("p1")
+    assert s["lane1_score"] == 80
+    assert s["lane3_score"] == 30
+    assert s["lane"] == "lane1"
+    assert s["qualified"] is True
+    assert s["score"] == 80
+    # Replace
+    store.upsert_score(
+        "p1", lane1_score=70, lane3_score=40, lane="lane1",
+        qualified=True, score=70,
+    )
+    s2 = store.get_score("p1")
+    assert s2["lane1_score"] == 70
+    assert s2["score"] == 70
+    store.close()
+
+
+def test_get_score_returns_none_when_absent(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    assert store.get_score("p1") is None
+    store.close()
+
+
+def test_upsert_review_signals_inserts_and_replaces(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_review_signals(
+        "p1", after_hours_mentions=3, voicemail_mentions=1, emergency_mentions=2,
+    )
+    sig = store.get_review_signals("p1")
+    assert sig["after_hours_mentions"] == 3
+    assert sig["voicemail_mentions"] == 1
+    assert sig["emergency_mentions"] == 2
+    # Replace
+    store.upsert_review_signals(
+        "p1", after_hours_mentions=0, voicemail_mentions=0, emergency_mentions=0,
+    )
+    sig2 = store.get_review_signals("p1")
+    assert sig2["after_hours_mentions"] == 0
+    store.close()
+
+
+def test_get_review_signals_returns_none_when_absent(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    assert store.get_review_signals("p1") is None
+    store.close()
+
+
+def test_open_migrates_pre_plan3_db_with_canonical_id(tmp_db_path: Path):
+    """A Plan 2 DB (no canonical_lead_id column) gets the column added in place."""
+    import sqlite3
+    conn = sqlite3.connect(tmp_db_path)
+    # Build a Plan 2-shape leads table — has Plan 2's three enrichment columns
+    # but not Plan 3's canonical_lead_id
+    conn.execute("""
+        CREATE TABLE leads (
+            place_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            city TEXT NOT NULL,
+            source TEXT NOT NULL,
+            phone TEXT,
+            website TEXT,
+            address TEXT,
+            rating REAL,
+            review_count INTEGER NOT NULL DEFAULT 0,
+            fetched_at TEXT NOT NULL,
+            hours_summary TEXT,
+            business_types TEXT,
+            photos_count INTEGER
+        )
+    """)
+    conn.execute(
+        "INSERT INTO leads VALUES "
+        "('p1','Acme','HVAC','Toronto','google_places',NULL,NULL,NULL,NULL,0,"
+        "'2026-01-01T00:00:00+00:00',NULL,NULL,NULL)"
+    )
+    conn.commit()
+    conn.close()
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    rows = list(store.all())
+    assert len(rows) == 1
+    assert rows[0].canonical_lead_id is None  # New column default
+    store.close()

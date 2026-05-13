@@ -10,36 +10,36 @@ from .models import Lead, LeadSource
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS leads (
-    place_id      TEXT PRIMARY KEY,
-    name          TEXT NOT NULL,
-    category      TEXT NOT NULL,
-    city          TEXT NOT NULL,
-    source        TEXT NOT NULL,
-    phone         TEXT,
-    website       TEXT,
-    address       TEXT,
-    rating        REAL,
-    review_count  INTEGER NOT NULL DEFAULT 0,
-    fetched_at    TEXT NOT NULL,
-    hours_summary  TEXT,
-    business_types TEXT,
-    photos_count   INTEGER
+    place_id          TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    category          TEXT NOT NULL,
+    city              TEXT NOT NULL,
+    source            TEXT NOT NULL,
+    phone             TEXT,
+    website           TEXT,
+    address           TEXT,
+    rating            REAL,
+    review_count      INTEGER NOT NULL DEFAULT 0,
+    fetched_at        TEXT NOT NULL,
+    hours_summary     TEXT,
+    business_types    TEXT,
+    photos_count      INTEGER,
+    canonical_lead_id TEXT
 );
 """
 
-# Idempotent migrations for upgrading Plan 1 DBs in place.
-# Each statement is wrapped in a try/except for "duplicate column name".
 MIGRATIONS = [
     "ALTER TABLE leads ADD COLUMN hours_summary TEXT",
     "ALTER TABLE leads ADD COLUMN business_types TEXT",
     "ALTER TABLE leads ADD COLUMN photos_count INTEGER",
+    "ALTER TABLE leads ADD COLUMN canonical_lead_id TEXT",
 ]
 
 UPSERT = """
 INSERT INTO leads (place_id, name, category, city, source, phone, website, address, rating, review_count, fetched_at,
-                   hours_summary, business_types, photos_count)
+                   hours_summary, business_types, photos_count, canonical_lead_id)
 VALUES (:place_id, :name, :category, :city, :source, :phone, :website, :address, :rating, :review_count, :fetched_at,
-        :hours_summary, :business_types, :photos_count)
+        :hours_summary, :business_types, :photos_count, :canonical_lead_id)
 ON CONFLICT(place_id) DO UPDATE SET
     name = excluded.name,
     category = excluded.category,
@@ -51,9 +51,10 @@ ON CONFLICT(place_id) DO UPDATE SET
     rating = excluded.rating,
     review_count = excluded.review_count,
     fetched_at = excluded.fetched_at,
-    hours_summary  = COALESCE(excluded.hours_summary,  leads.hours_summary),
-    business_types = COALESCE(excluded.business_types, leads.business_types),
-    photos_count   = COALESCE(excluded.photos_count,   leads.photos_count);
+    hours_summary     = COALESCE(excluded.hours_summary,     leads.hours_summary),
+    business_types    = COALESCE(excluded.business_types,    leads.business_types),
+    photos_count      = COALESCE(excluded.photos_count,      leads.photos_count),
+    canonical_lead_id = COALESCE(excluded.canonical_lead_id, leads.canonical_lead_id);
 """
 
 ENRICHMENT_SCHEMA = """
@@ -104,6 +105,55 @@ INSERT OR IGNORE INTO lead_reviews (place_id, author, rating, text, relative_tim
 VALUES (:place_id, :author, :rating, :text, :relative_time, :fetched_at);
 """
 
+# Plan 3 schemas ------------------------------------------------------------------
+
+REVIEW_SIGNALS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_review_signals (
+    place_id              TEXT PRIMARY KEY REFERENCES leads(place_id),
+    after_hours_mentions  INTEGER NOT NULL DEFAULT 0,
+    voicemail_mentions    INTEGER NOT NULL DEFAULT 0,
+    emergency_mentions    INTEGER NOT NULL DEFAULT 0,
+    extracted_at          TEXT NOT NULL
+);
+"""
+
+REVIEW_SIGNALS_UPSERT = """
+INSERT INTO lead_review_signals (place_id, after_hours_mentions, voicemail_mentions, emergency_mentions, extracted_at)
+VALUES (:place_id, :after_hours_mentions, :voicemail_mentions, :emergency_mentions, :extracted_at)
+ON CONFLICT(place_id) DO UPDATE SET
+    after_hours_mentions = excluded.after_hours_mentions,
+    voicemail_mentions   = excluded.voicemail_mentions,
+    emergency_mentions   = excluded.emergency_mentions,
+    extracted_at         = excluded.extracted_at;
+"""
+
+SCORES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_scores (
+    place_id    TEXT PRIMARY KEY REFERENCES leads(place_id),
+    lane1_score INTEGER NOT NULL,
+    lane3_score INTEGER NOT NULL,
+    lane        TEXT NOT NULL,
+    qualified   INTEGER NOT NULL,
+    score       INTEGER NOT NULL,
+    scored_at   TEXT NOT NULL
+);
+"""
+
+SCORES_SCORE_INDEX = "CREATE INDEX IF NOT EXISTS idx_lead_scores_score ON lead_scores(score DESC);"
+SCORES_QUAL_INDEX = "CREATE INDEX IF NOT EXISTS idx_lead_scores_qualified ON lead_scores(qualified, score DESC);"
+
+SCORES_UPSERT = """
+INSERT INTO lead_scores (place_id, lane1_score, lane3_score, lane, qualified, score, scored_at)
+VALUES (:place_id, :lane1_score, :lane3_score, :lane, :qualified, :score, :scored_at)
+ON CONFLICT(place_id) DO UPDATE SET
+    lane1_score = excluded.lane1_score,
+    lane3_score = excluded.lane3_score,
+    lane        = excluded.lane,
+    qualified   = excluded.qualified,
+    score       = excluded.score,
+    scored_at   = excluded.scored_at;
+"""
+
 
 def _apply_migrations(conn: sqlite3.Connection) -> None:
     for stmt in MIGRATIONS:
@@ -129,6 +179,10 @@ class LeadStore:
         self._conn.execute(ENRICHMENT_SCHEMA)
         self._conn.execute(REVIEWS_SCHEMA)
         self._conn.execute(REVIEWS_INDEX)
+        self._conn.execute(REVIEW_SIGNALS_SCHEMA)
+        self._conn.execute(SCORES_SCHEMA)
+        self._conn.execute(SCORES_SCORE_INDEX)
+        self._conn.execute(SCORES_QUAL_INDEX)
         self._conn.commit()
 
     def close(self) -> None:
@@ -173,8 +227,20 @@ class LeadStore:
                 hours_summary=row["hours_summary"],
                 business_types=business_types,
                 photos_count=row["photos_count"],
+                canonical_lead_id=row["canonical_lead_id"],
                 fetched_at=datetime.fromisoformat(row["fetched_at"]),
             )
+
+    def update_canonical_id(self, place_id: str, canonical_id: str | None) -> None:
+        """Set canonical_lead_id directly (bypasses COALESCE)."""
+        assert self._conn is not None, "open() first"
+        self._conn.execute(
+            "UPDATE leads SET canonical_lead_id = ? WHERE place_id = ?",
+            (canonical_id, place_id),
+        )
+        self._conn.commit()
+
+    # ---- enrichment + reviews (Plan 2, unchanged) ---------------------------
 
     def upsert_enrichment(
         self,
@@ -221,7 +287,6 @@ class LeadStore:
         }
 
     def save_reviews(self, place_id: str, reviews: list[dict]) -> int:
-        """Insert reviews idempotently. Returns number of NEW rows inserted."""
         assert self._conn is not None, "open() first"
         if not reviews:
             return 0
@@ -252,3 +317,81 @@ class LeadStore:
             (place_id,),
         )
         return [dict(r) for r in cur.fetchall()]
+
+    # ---- Plan 3: review signals + scores -----------------------------------
+
+    def upsert_review_signals(
+        self,
+        place_id: str,
+        *,
+        after_hours_mentions: int,
+        voicemail_mentions: int,
+        emergency_mentions: int,
+    ) -> None:
+        assert self._conn is not None, "open() first"
+        params = {
+            "place_id": place_id,
+            "after_hours_mentions": after_hours_mentions,
+            "voicemail_mentions": voicemail_mentions,
+            "emergency_mentions": emergency_mentions,
+            "extracted_at": datetime.now(tz=timezone.utc).isoformat(),
+        }
+        self._conn.execute(REVIEW_SIGNALS_UPSERT, params)
+        self._conn.commit()
+
+    def get_review_signals(self, place_id: str) -> dict | None:
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT * FROM lead_review_signals WHERE place_id = ?", (place_id,)
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "place_id": row["place_id"],
+            "after_hours_mentions": row["after_hours_mentions"],
+            "voicemail_mentions": row["voicemail_mentions"],
+            "emergency_mentions": row["emergency_mentions"],
+            "extracted_at": row["extracted_at"],
+        }
+
+    def upsert_score(
+        self,
+        place_id: str,
+        *,
+        lane1_score: int,
+        lane3_score: int,
+        lane: str,
+        qualified: bool,
+        score: int,
+    ) -> None:
+        assert self._conn is not None, "open() first"
+        params = {
+            "place_id": place_id,
+            "lane1_score": lane1_score,
+            "lane3_score": lane3_score,
+            "lane": lane,
+            "qualified": int(qualified),
+            "score": score,
+            "scored_at": datetime.now(tz=timezone.utc).isoformat(),
+        }
+        self._conn.execute(SCORES_UPSERT, params)
+        self._conn.commit()
+
+    def get_score(self, place_id: str) -> dict | None:
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT * FROM lead_scores WHERE place_id = ?", (place_id,)
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "place_id": row["place_id"],
+            "lane1_score": row["lane1_score"],
+            "lane3_score": row["lane3_score"],
+            "lane": row["lane"],
+            "qualified": bool(row["qualified"]),
+            "score": row["score"],
+            "scored_at": row["scored_at"],
+        }

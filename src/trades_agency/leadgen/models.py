@@ -35,6 +35,11 @@ class Lead(BaseModel):
     business_types: list[str] | None = None
     photos_count: int | None = Field(default=None, ge=0)
 
+    # Plan 3 dedupe field. Points to the canonical lead's place_id when this
+    # lead is a duplicate (e.g., Yelp profile of a business already in Google).
+    # NULL when this lead IS the canonical (or hasn't been deduped yet).
+    canonical_lead_id: str | None = None
+
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     @field_validator("name", "category", "city")
