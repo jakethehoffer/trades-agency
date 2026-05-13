@@ -537,7 +537,12 @@ def test_scan_phase4_skips_failed_profile_fetch(tmp_db_path: Path):
         "trades_agency.leadgen.pipeline.fetch_yelp_profile",
         side_effect=RuntimeError("Yelp profile error 403: ..."),
     ):
-        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+        pipeline.scan(
+            categories=["HVAC contractor"],
+            city="Toronto",
+            enrich=True,
+            follow_yelp_profiles=True,
+        )
 
     # No enrichment row written for this Yelp lead
     assert store.get_enrichment("y1") is None
@@ -563,7 +568,12 @@ def test_scan_phase4_skips_yelp_lead_without_business_website(tmp_db_path: Path)
         "trades_agency.leadgen.pipeline.fetch_yelp_profile",
         return_value="<html><body>No external link here</body></html>",
     ):
-        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+        pipeline.scan(
+            categories=["HVAC contractor"],
+            city="Toronto",
+            enrich=True,
+            follow_yelp_profiles=True,
+        )
 
     assert store.get_enrichment("y1") is None
     scraper.scrape.assert_not_called()
@@ -594,7 +604,12 @@ def test_scan_phase4_idempotent_on_existing_enrichment(tmp_db_path: Path):
 
     fetch_mock = MagicMock()
     with patch("trades_agency.leadgen.pipeline.fetch_yelp_profile", fetch_mock):
-        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+        pipeline.scan(
+            categories=["HVAC contractor"],
+            city="Toronto",
+            enrich=True,
+            follow_yelp_profiles=True,
+        )
 
     fetch_mock.assert_not_called()
     scraper.scrape.assert_not_called()
