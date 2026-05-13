@@ -70,3 +70,48 @@ def test_lead_strips_whitespace_in_name():
         source=LeadSource.GOOGLE_PLACES,
     )
     assert lead.name == "Acme HVAC"
+
+
+def test_lead_source_includes_yelp():
+    assert LeadSource.YELP.value == "yelp"
+
+
+def test_lead_accepts_enrichment_fields():
+    lead = Lead(
+        place_id="x",
+        name="Acme",
+        category="HVAC contractor",
+        city="Toronto",
+        source=LeadSource.GOOGLE_PLACES,
+        hours_summary="Mon: 8 AM-6 PM\nTue: 8 AM-6 PM",
+        business_types=["hvac_contractor", "plumber"],
+        photos_count=12,
+    )
+    assert lead.hours_summary.startswith("Mon:")
+    assert lead.business_types == ["hvac_contractor", "plumber"]
+    assert lead.photos_count == 12
+
+
+def test_lead_enrichment_fields_default_to_none():
+    lead = Lead(
+        place_id="x",
+        name="Acme",
+        category="HVAC contractor",
+        city="Toronto",
+        source=LeadSource.GOOGLE_PLACES,
+    )
+    assert lead.hours_summary is None
+    assert lead.business_types is None
+    assert lead.photos_count is None
+
+
+def test_lead_rejects_negative_photos_count():
+    with pytest.raises(ValidationError):
+        Lead(
+            place_id="x",
+            name="x",
+            category="x",
+            city="x",
+            source=LeadSource.GOOGLE_PLACES,
+            photos_count=-1,
+        )

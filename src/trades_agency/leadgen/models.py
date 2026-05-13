@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class LeadSource(str, Enum):
     GOOGLE_PLACES = "google_places"
+    YELP = "yelp"
     TORONTO_OPEN_DATA = "toronto_open_data"
     MANUAL = "manual"
 
@@ -26,6 +27,13 @@ class Lead(BaseModel):
     address: str | None = None
     rating: float | None = Field(default=None, ge=0.0, le=5.0)
     review_count: int = Field(default=0, ge=0)
+
+    # Plan 2 enrichment fields. Default to None (not [] for business_types)
+    # so DB upsert can distinguish "not fetched" from "fetched and empty"
+    # and preserve enrichment across re-runs of `run --category X`.
+    hours_summary: str | None = None
+    business_types: list[str] | None = None
+    photos_count: int | None = Field(default=None, ge=0)
 
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
