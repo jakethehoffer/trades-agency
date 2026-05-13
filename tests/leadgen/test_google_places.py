@@ -84,5 +84,12 @@ def test_search_raises_on_http_error(fake_api_key: str):
 
 def test_client_requires_api_key(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("GOOGLE_PLACES_API_KEY", raising=False)
+    # Prevent load_dotenv() inside GooglePlacesClient.__init__ from re-reading
+    # a real .env file on disk and silently re-populating the env var, which
+    # would invalidate this test on a dev machine that has set up Task 7.
+    monkeypatch.setattr(
+        "trades_agency.leadgen.sources.google_places.load_dotenv",
+        lambda *a, **kw: None,
+    )
     with pytest.raises(RuntimeError, match="GOOGLE_PLACES_API_KEY"):
         GooglePlacesClient()
