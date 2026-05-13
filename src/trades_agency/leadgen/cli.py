@@ -210,10 +210,17 @@ def draft(
 
         drafted = 0
         cached_skipped = 0
+        attempts = 0
+        consecutive_failures = 0
+        MAX_CONSECUTIVE_FAILURES = 3  # circuit breaker for systemic errors (auth, rate limit)
 
         for lead, score_row in candidates:
-            if drafted >= max_leads:
+            # Cap on total leads touched (drafted + cached_skipped), not just new
+            # drafts. Keeps re-runs idempotent and honors the cost-safety contract:
+            # `draft --max-leads 5` never touches more than 5 leads in one invocation.
+            if attempts >= max_leads:
                 break
+            attempts += 1
             existing = store.get_outreach_draft(lead.place_id)
             if existing is not None and not regenerate:
                 cached_skipped += 1
@@ -240,7 +247,16 @@ def draft(
                 sms_body = generate_sms_draft(lead, enrichment, score_row)
             except Exception as exc:
                 log.warning("Draft %s failed: %s", lead.place_id, exc)
+                consecutive_failures += 1
+                if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                    log.error(
+                        "Aborting after %d consecutive failures (last error: %s). "
+                        "Check ANTHROPIC_API_KEY, network, or rate limits.",
+                        consecutive_failures, exc,
+                    )
+                    break
                 continue
+            consecutive_failures = 0
             store.upsert_outreach_draft(
                 lead.place_id,
                 lane=score_row["lane"],

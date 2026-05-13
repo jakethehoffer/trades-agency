@@ -11,9 +11,17 @@ Public surface:
 from __future__ import annotations
 
 from anthropic import Anthropic
+from dotenv import load_dotenv
 
 from ..models import Lead
 from .prompts import LANE1_SYSTEM_PROMPT, LANE3_SYSTEM_PROMPT
+
+# Load .env so ANTHROPIC_API_KEY reaches os.environ before Anthropic() reads it.
+# Matches the pattern used by sources/google_places.py and sources/yelp.py.
+# override=True is required because some shells (e.g. Claude Code sessions) export
+# ANTHROPIC_API_KEY="" as a security guard, and the default override=False would
+# let that empty value win over the real key in .env.
+load_dotenv(override=True)
 
 CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 MAX_TOKENS = 200
