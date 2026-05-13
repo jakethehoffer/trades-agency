@@ -7,7 +7,12 @@ import pytest
 from trades_agency.leadgen.database import LeadStore
 from trades_agency.leadgen.enrichment.website_scraper import ScrapeResult
 from trades_agency.leadgen.models import Lead, LeadSource
-from trades_agency.leadgen.pipeline import LeadPipeline, ScanResult, ScoreSummary
+from trades_agency.leadgen.pipeline import (
+    SCORED_CSV_COLUMNS,
+    LeadPipeline,
+    ScanResult,
+    ScoreSummary,
+)
 from trades_agency.leadgen.sources.google_places import PlaceDetails
 
 
@@ -346,7 +351,7 @@ def test_score_pipeline_is_idempotent(tmp_db_path: Path):
     store.close()
 
 
-def test_export_scored_csv_writes_29_columns_sorted_by_score(tmp_db_path: Path, tmp_path: Path):
+def test_export_scored_csv_writes_scored_columns_sorted_by_score(tmp_db_path: Path, tmp_path: Path):
     store = LeadStore(tmp_db_path)
     store.open()
     store.upsert(_full_lead("low"))
@@ -362,11 +367,7 @@ def test_export_scored_csv_writes_29_columns_sorted_by_score(tmp_db_path: Path, 
     import csv as _csv
     rows = list(_csv.DictReader(out.open(encoding="utf-8")))
     assert len(rows) == 2
-    # Spec narrative says "29 cols" but the SCORED_CSV_COLUMNS list defines
-    # 21 + 9 = 30 (canonical_lead_id, lane, score, lane1_score, lane3_score,
-    # qualified, after_hours_mentions, voicemail_mentions, emergency_mentions).
-    # The 29 figure is an off-by-one in the spec narrative; we follow the list.
-    assert len(rows[0]) == 31
+    assert len(rows[0]) == len(SCORED_CSV_COLUMNS)
     # Highest score first
     assert rows[0]["place_id"] == "high"
     assert rows[1]["place_id"] == "low"

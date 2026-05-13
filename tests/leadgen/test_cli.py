@@ -136,3 +136,64 @@ def test_score_passes_qualified_only_flag(fake_api_key: str, tmp_path, monkeypat
         assert result.exit_code == 0, result.output
         export_call = instance.export_scored_csv.call_args
         assert export_call.kwargs.get("qualified_only") is True
+
+
+def test_score_does_not_require_google_api_key(tmp_path, monkeypatch):
+    """score CLI must run even when GOOGLE_PLACES_API_KEY is unset."""
+    monkeypatch.delenv("GOOGLE_PLACES_API_KEY", raising=False)
+    # Stub load_dotenv so a real .env doesn't re-populate the key
+    monkeypatch.setattr(
+        "trades_agency.leadgen.sources.google_places.load_dotenv",
+        lambda *a, **kw: None,
+    )
+    runner = CliRunner()
+    with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        instance = MockPipeline.return_value
+        instance.score.return_value = MagicMock(
+            total_leads=1, deduped_groups=1,
+            qualified_count=1, lane1_count=1, lane3_count=0,
+        )
+        instance.export_scored_csv.return_value = 1
+        store_inst = MockStore.return_value
+        store_inst.count.return_value = 1
+
+        db = tmp_path / "leads.db"
+        csv_out = tmp_path / "scored.csv"
+        result = runner.invoke(cli, [
+            "score", "--db", str(db), "--csv", str(csv_out),
+        ])
+
+        assert result.exit_code == 0, result.output
+        # Pipeline was constructed with client=None (no GooglePlacesClient instantiation)
+        ctor_kwargs = MockPipeline.call_args.kwargs
+        ctor_args = MockPipeline.call_args.args
+        # client may be passed positionally or as kwarg
+        client_arg = ctor_kwargs.get("client", ctor_args[0] if ctor_args else None)
+        assert client_arg is None
+
+
+def test_scan_skip_yelp_profiles_flag(fake_api_key: str, tmp_path, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
+         patch("trades_agency.leadgen.cli.GooglePlacesClient"), \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        instance = MockPipeline.return_value
+        instance.scan.return_value = MagicMock(
+            total_fetched=0, unique_in_db=0, enriched_count=0, scraped_count=0, errors={},
+        )
+        instance.export_csv.return_value = 0
+        store_inst = MockStore.return_value
+        store_inst.count.return_value = 0
+
+        db = tmp_path / "leads.db"
+        csv_out = tmp_path / "leads.csv"
+        result = runner.invoke(cli, [
+            "scan", "--db", str(db), "--csv", str(csv_out),
+            "--skip-yelp-profiles",
+        ])
+
+        assert result.exit_code == 0, result.output
+        call_kwargs = instance.scan.call_args.kwargs
+        assert call_kwargs["follow_yelp_profiles"] is False

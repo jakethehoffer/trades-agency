@@ -52,6 +52,7 @@ def run(category: str, city: str, db_path: Path, csv_path: Path, verbose: bool) 
 @click.option("--csv", "csv_path", default=DEFAULT_CSV, type=click.Path(path_type=Path), show_default=True)
 @click.option("--skip-yelp", is_flag=True, help="Skip the Yelp Fusion source")
 @click.option("--skip-enrich", is_flag=True, help="Skip Place Details + website scrape")
+@click.option("--skip-yelp-profiles", is_flag=True, help="Skip Phase 4 Yelp profile follow + scrape")
 @click.option(
     "--categories",
     "categories_override",
@@ -65,6 +66,7 @@ def scan(
     csv_path: Path,
     skip_yelp: bool,
     skip_enrich: bool,
+    skip_yelp_profiles: bool,
     categories_override: str | None,
     verbose: bool,
 ) -> None:
@@ -78,8 +80,8 @@ def scan(
         categories = list(ICP_CATEGORIES)
 
     log.info(
-        "Scanning %d categories in %s | yelp=%s enrich=%s",
-        len(categories), city, not skip_yelp, not skip_enrich,
+        "Scanning %d categories in %s | yelp=%s enrich=%s yelp_profiles=%s",
+        len(categories), city, not skip_yelp, not skip_enrich, not skip_yelp_profiles,
     )
 
     client = GooglePlacesClient()
@@ -92,6 +94,7 @@ def scan(
             city=city,
             enrich=not skip_enrich,
             use_yelp=not skip_yelp,
+            follow_yelp_profiles=not skip_yelp_profiles,
         )
         log.info(
             "Scan complete: fetched=%d unique=%d enriched=%d scraped=%d errors=%d",
@@ -123,11 +126,10 @@ def score(
     log = logging.getLogger("leadgen")
 
     log.info("Scoring leads from %s", db_path)
-    client = GooglePlacesClient()
     store = LeadStore(db_path)
     store.open()
     try:
-        pipeline = LeadPipeline(client=client, store=store)
+        pipeline = LeadPipeline(client=None, store=store)
         summary = pipeline.score()
         log.info(
             "Scored %d leads | groups=%d | qualified=%d (lane1=%d lane3=%d)",
