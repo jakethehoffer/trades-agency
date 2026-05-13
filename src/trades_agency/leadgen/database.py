@@ -42,7 +42,6 @@ VALUES (:place_id, :name, :category, :city, :source, :phone, :website, :address,
         :hours_summary, :business_types, :photos_count, :canonical_lead_id)
 ON CONFLICT(place_id) DO UPDATE SET
     name = excluded.name,
-    category = excluded.category,
     city = excluded.city,
     source = excluded.source,
     phone = excluded.phone,
@@ -154,6 +153,27 @@ ON CONFLICT(place_id) DO UPDATE SET
     scored_at   = excluded.scored_at;
 """
 
+LEAD_CATEGORIES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_categories (
+    place_id      TEXT NOT NULL REFERENCES leads(place_id),
+    category      TEXT NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    PRIMARY KEY (place_id, category)
+);
+"""
+
+LEAD_CATEGORIES_INDEX = "CREATE INDEX IF NOT EXISTS idx_lead_categories_category ON lead_categories(category);"
+
+LEAD_CATEGORIES_INSERT = """
+INSERT OR IGNORE INTO lead_categories (place_id, category, first_seen_at)
+VALUES (:place_id, :category, :first_seen_at);
+"""
+
+LEAD_CATEGORIES_BACKFILL = """
+INSERT OR IGNORE INTO lead_categories (place_id, category, first_seen_at)
+SELECT place_id, category, fetched_at FROM leads WHERE category IS NOT NULL;
+"""
+
 
 def _apply_migrations(conn: sqlite3.Connection) -> None:
     for stmt in MIGRATIONS:
@@ -183,6 +203,9 @@ class LeadStore:
         self._conn.execute(SCORES_SCHEMA)
         self._conn.execute(SCORES_SCORE_INDEX)
         self._conn.execute(SCORES_QUAL_INDEX)
+        self._conn.execute(LEAD_CATEGORIES_SCHEMA)
+        self._conn.execute(LEAD_CATEGORIES_INDEX)
+        self._conn.execute(LEAD_CATEGORIES_BACKFILL)
         self._conn.commit()
 
     def close(self) -> None:
@@ -395,3 +418,32 @@ class LeadStore:
             "score": row["score"],
             "scored_at": row["scored_at"],
         }
+
+    # ---- Plan 4: lead_categories junction -----------------------------------
+
+    def upsert_lead_category(self, place_id: str, category: str) -> None:
+        """Insert (place_id, category) into lead_categories. Idempotent."""
+        assert self._conn is not None, "open() first"
+        self._conn.execute(LEAD_CATEGORIES_INSERT, {
+            "place_id": place_id,
+            "category": category,
+            "first_seen_at": datetime.now(tz=timezone.utc).isoformat(),
+        })
+        self._conn.commit()
+
+    def get_categories(self, place_id: str) -> list[str]:
+        """Return all categories matched to this lead, sorted alphabetically."""
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT category FROM lead_categories WHERE place_id = ? ORDER BY category ASC",
+            (place_id,),
+        )
+        return [row["category"] for row in cur.fetchall()]
+
+    def count_by_category(self) -> dict[str, int]:
+        """Return {category: count} across all (place_id, category) pairs."""
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT category, COUNT(*) AS n FROM lead_categories GROUP BY category ORDER BY category ASC"
+        )
+        return {row["category"]: row["n"] for row in cur.fetchall()}

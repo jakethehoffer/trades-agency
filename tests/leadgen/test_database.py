@@ -355,3 +355,113 @@ def test_open_migrates_pre_plan3_db_with_canonical_id(tmp_db_path: Path):
     assert len(rows) == 1
     assert rows[0].canonical_lead_id is None  # New column default
     store.close()
+
+
+def test_upsert_lead_category_inserts_new_row(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_lead_category("p1", "HVAC contractor")
+    cats = store.get_categories("p1")
+    assert cats == ["HVAC contractor"]
+    store.close()
+
+
+def test_upsert_lead_category_is_idempotent(tmp_db_path: Path):
+    """Re-inserting the same (place_id, category) does NOT duplicate."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_lead_category("p1", "HVAC contractor")
+    store.upsert_lead_category("p1", "HVAC contractor")
+    cats = store.get_categories("p1")
+    assert cats == ["HVAC contractor"]
+    store.close()
+
+
+def test_get_categories_returns_sorted_list(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    # Insert in non-sorted order
+    store.upsert_lead_category("p1", "Roofer")
+    store.upsert_lead_category("p1", "HVAC contractor")
+    store.upsert_lead_category("p1", "Plumber")
+    cats = store.get_categories("p1")
+    assert cats == ["HVAC contractor", "Plumber", "Roofer"]
+    store.close()
+
+
+def test_count_by_category_aggregates(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert(_lead("p2"))
+    store.upsert(_lead("p3"))
+    # p1 in two cats; p2 in one; p3 in two
+    store.upsert_lead_category("p1", "HVAC contractor")
+    store.upsert_lead_category("p1", "Plumber")
+    store.upsert_lead_category("p2", "HVAC contractor")
+    store.upsert_lead_category("p3", "Plumber")
+    store.upsert_lead_category("p3", "Roofer")
+    counts = store.count_by_category()
+    assert counts == {"HVAC contractor": 2, "Plumber": 2, "Roofer": 1}
+    store.close()
+
+
+def test_open_backfills_lead_categories_from_existing_leads(tmp_db_path: Path):
+    """A pre-Plan-4 DB with leads.category values gets a junction row per lead on open."""
+    import sqlite3
+    conn = sqlite3.connect(tmp_db_path)
+    # Build a Plan 3-shape leads table with canonical_lead_id present
+    conn.execute("""
+        CREATE TABLE leads (
+            place_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            city TEXT NOT NULL,
+            source TEXT NOT NULL,
+            phone TEXT,
+            website TEXT,
+            address TEXT,
+            rating REAL,
+            review_count INTEGER NOT NULL DEFAULT 0,
+            fetched_at TEXT NOT NULL,
+            hours_summary TEXT,
+            business_types TEXT,
+            photos_count INTEGER,
+            canonical_lead_id TEXT
+        )
+    """)
+    conn.executemany(
+        "INSERT INTO leads (place_id, name, category, city, source, fetched_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            ("p1", "Acme HVAC", "HVAC contractor", "Toronto", "google_places", "2026-01-01T00:00:00+00:00"),
+            ("p2", "Bobs Plumbing", "Plumber", "Toronto", "yelp", "2026-01-02T00:00:00+00:00"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    store = LeadStore(tmp_db_path)
+    store.open()  # Should trigger backfill
+    assert store.get_categories("p1") == ["HVAC contractor"]
+    assert store.get_categories("p2") == ["Plumber"]
+    # Re-opening must not duplicate
+    store.close()
+    store2 = LeadStore(tmp_db_path)
+    store2.open()
+    assert store2.get_categories("p1") == ["HVAC contractor"]
+    store2.close()
+
+
+def test_upsert_does_not_overwrite_category_on_conflict(tmp_db_path: Path):
+    """First-seen wins: re-upserting a Lead with a different category keeps the original."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1", category="HVAC contractor"))
+    # Re-upsert with a different category (e.g., Yelp returning the same place_id under "Drain cleaning")
+    store.upsert(_lead("p1", category="Drain cleaning"))
+    rows = list(store.all())
+    assert rows[0].category == "HVAC contractor"
+    store.close()
