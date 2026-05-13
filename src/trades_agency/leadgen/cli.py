@@ -10,7 +10,7 @@ import click
 
 from .categories import ICP_CATEGORIES
 from .database import LeadStore
-from .outreach.sdr import generate_sms_draft
+from .outreach.sdr import CLAUDE_MODEL, generate_sms_draft
 from .pipeline import LeadPipeline
 from .sources.google_places import GooglePlacesClient
 
@@ -233,7 +233,7 @@ def draft(
                 lead.place_id,
                 lane=score_row["lane"],
                 sms_body=sms_body,
-                model_id=os.environ.get("CLAUDE_MODEL_OVERRIDE", "claude-sonnet-4-5"),
+                model_id=os.environ.get("CLAUDE_MODEL_OVERRIDE", CLAUDE_MODEL),
             )
             drafted += 1
 
