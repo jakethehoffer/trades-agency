@@ -7,7 +7,7 @@ import pytest
 from trades_agency.leadgen.database import LeadStore
 from trades_agency.leadgen.enrichment.website_scraper import ScrapeResult
 from trades_agency.leadgen.models import Lead, LeadSource
-from trades_agency.leadgen.pipeline import LeadPipeline, ScanResult
+from trades_agency.leadgen.pipeline import LeadPipeline, ScanResult, ScoreSummary
 from trades_agency.leadgen.sources.google_places import PlaceDetails
 
 
@@ -255,4 +255,142 @@ def test_scan_is_idempotent_on_enrichment(tmp_db_path: Path):
     pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
     assert google.get_place_details.call_count == 1
     assert scraper.scrape.call_count == 1
+    store.close()
+
+
+def _full_lead(place_id: str, **overrides) -> Lead:
+    base = dict(
+        place_id=place_id,
+        name="Acme",
+        category="HVAC contractor",
+        city="Toronto",
+        source=LeadSource.GOOGLE_PLACES,
+        phone="+14165551234",
+        rating=4.5,
+        review_count=100,
+        hours_summary="Monday: 9-5",
+        photos_count=10,
+        website="https://acme.example/",
+    )
+    base.update(overrides)
+    return Lead(**base)
+
+
+def test_score_pipeline_runs_all_phases(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Two leads: one Google with full data, one Yelp
+    store.upsert(_full_lead("g1"))
+    store.upsert(_full_lead("y1", source=LeadSource.YELP, review_count=20, address="123 Yonge St, Toronto, ON"))
+    # Enrichment for the Google lead
+    store.upsert_enrichment(
+        "g1", jobber_detected=False, servicetitan_detected=False,
+        housecallpro_detected=False, online_booking_detected=False,
+        website_status_code=200, website_title="Acme",
+    )
+    # Reviews for the Google lead
+    store.save_reviews("g1", [
+        {"text": "They came in the evening, burst pipe emergency!"},
+        {"text": "Left a voicemail and got a call back same day."},
+    ])
+
+    pipeline = LeadPipeline(client=MagicMock(), store=store)
+    summary = pipeline.score()
+
+    assert isinstance(summary, ScoreSummary)
+    assert summary.total_leads == 2
+    # Both leads should be in lead_scores
+    assert store.get_score("g1") is not None
+    assert store.get_score("y1") is not None
+    # Review signals computed for g1 (has reviews)
+    sig = store.get_review_signals("g1")
+    assert sig is not None
+    assert sig["after_hours_mentions"] >= 1
+    store.close()
+
+
+def test_score_pipeline_marks_duplicates_with_zero_score(tmp_db_path: Path):
+    """Duplicate leads (canonical_lead_id != place_id) get score=0, lane=neither."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Two leads with same phone — should dedupe
+    store.upsert(_full_lead("g1", phone="+14165551234"))
+    store.upsert(_full_lead("y1", source=LeadSource.YELP, phone="(416) 555-1234"))
+
+    pipeline = LeadPipeline(client=MagicMock(), store=store)
+    pipeline.score()
+
+    # One of them is the canonical, the other is a duplicate
+    g1_canonical_score = store.get_score("g1")["score"]
+    y1_canonical_score = store.get_score("y1")["score"]
+    # Exactly one should be non-zero (the canonical)
+    nonzero_count = sum(1 for s in (g1_canonical_score, y1_canonical_score) if s > 0)
+    assert nonzero_count == 1
+    store.close()
+
+
+def test_score_pipeline_is_idempotent(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_full_lead("g1"))
+
+    pipeline = LeadPipeline(client=MagicMock(), store=store)
+    summary1 = pipeline.score()
+    summary2 = pipeline.score()
+
+    s1 = store.get_score("g1")
+    # Re-running produces the same score values
+    assert summary1.qualified_count == summary2.qualified_count
+    assert s1["score"] == store.get_score("g1")["score"]
+    store.close()
+
+
+def test_export_scored_csv_writes_29_columns_sorted_by_score(tmp_db_path: Path, tmp_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_full_lead("low"))
+    store.upsert(_full_lead("high", review_count=100, rating=4.5))
+    # Manually set differing scores so order is testable
+    store.upsert_score("low", lane1_score=30, lane3_score=10, lane="neither", qualified=False, score=0)
+    store.upsert_score("high", lane1_score=90, lane3_score=20, lane="lane1", qualified=True, score=90)
+
+    pipeline = LeadPipeline(client=MagicMock(), store=store)
+    out = tmp_path / "scored.csv"
+    pipeline.export_scored_csv(out)
+
+    import csv as _csv
+    rows = list(_csv.DictReader(out.open(encoding="utf-8")))
+    assert len(rows) == 2
+    # Spec narrative says "29 cols" but the SCORED_CSV_COLUMNS list defines
+    # 21 + 9 = 30 (canonical_lead_id, lane, score, lane1_score, lane3_score,
+    # qualified, after_hours_mentions, voicemail_mentions, emergency_mentions).
+    # The 29 figure is an off-by-one in the spec narrative; we follow the list.
+    assert len(rows[0]) == 30
+    # Highest score first
+    assert rows[0]["place_id"] == "high"
+    assert rows[1]["place_id"] == "low"
+    # New columns present
+    assert "canonical_lead_id" in rows[0]
+    assert "lane" in rows[0]
+    assert "score" in rows[0]
+    assert "qualified" in rows[0]
+    store.close()
+
+
+def test_export_scored_csv_qualified_only_filters(tmp_db_path: Path, tmp_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_full_lead("a"))
+    store.upsert(_full_lead("b"))
+    store.upsert_score("a", lane1_score=80, lane3_score=10, lane="lane1", qualified=True, score=80)
+    store.upsert_score("b", lane1_score=30, lane3_score=10, lane="neither", qualified=False, score=0)
+
+    pipeline = LeadPipeline(client=MagicMock(), store=store)
+    out = tmp_path / "qualified.csv"
+    pipeline.export_scored_csv(out, qualified_only=True)
+
+    import csv as _csv
+    rows = list(_csv.DictReader(out.open(encoding="utf-8")))
+    assert len(rows) == 1
+    assert rows[0]["place_id"] == "a"
     store.close()
