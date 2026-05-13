@@ -2,9 +2,15 @@ from __future__ import annotations
 
 import csv
 import logging
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+# Phase 4 Yelp-profile-fetch pacing. The downstream WebsiteScraper has its own
+# 1 req/sec throttle for business websites; this one paces the Yelp fetches
+# themselves so we don't hammer Yelp's CDN.
+YELP_FETCH_INTERVAL_SECONDS = 1.0
 
 from .database import LeadStore
 from .enrichment.website_scraper import ScrapeResult, WebsiteScraper
@@ -194,6 +200,7 @@ class LeadPipeline:
 
             # Phase 4: Yelp profile follow + business-website scrape
             if follow_yelp_profiles:
+                last_yelp_fetch_at: float = 0.0
                 for lead in list(self.store.all()):
                     if lead.source != _LS.YELP:
                         continue
@@ -202,11 +209,19 @@ class LeadPipeline:
                     # Idempotency: skip if already enriched (per spec).
                     if self.store.get_enrichment(lead.place_id) is not None:
                         continue
+                    # Throttle Yelp fetches at 1 req/sec to avoid CDN blocking.
+                    # WebsiteScraper has its own throttle for business sites, but
+                    # the Yelp fetches themselves need pacing too.
+                    wait = YELP_FETCH_INTERVAL_SECONDS - (time.monotonic() - last_yelp_fetch_at)
+                    if wait > 0:
+                        time.sleep(wait)
                     try:
                         html = fetch_yelp_profile(lead.website)
                     except Exception as exc:
                         log.warning("Yelp profile %s failed: %s", lead.website, exc)
+                        last_yelp_fetch_at = time.monotonic()
                         continue
+                    last_yelp_fetch_at = time.monotonic()
                     real_url = extract_business_website(html)
                     if not real_url:
                         continue
