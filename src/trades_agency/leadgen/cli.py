@@ -12,6 +12,7 @@ from .sources.google_places import GooglePlacesClient
 
 DEFAULT_DB = Path("data/leads.db")
 DEFAULT_CSV = Path("data/leads-export.csv")
+DEFAULT_SCORED_CSV = Path("data/leads-scored.csv")
 
 
 @click.group()
@@ -102,6 +103,39 @@ def scan(
         n = pipeline.export_csv(csv_path)
         log.info("Exported %d rows -> %s", n, csv_path)
         log.info("Total leads in DB: %d", store.count())
+    finally:
+        store.close()
+
+
+@cli.command()
+@click.option("--db", "db_path", default=DEFAULT_DB, type=click.Path(path_type=Path), show_default=True)
+@click.option("--csv", "csv_path", default=DEFAULT_SCORED_CSV, type=click.Path(path_type=Path), show_default=True)
+@click.option("--qualified-only", is_flag=True, help="Only export rows where qualified=True")
+@click.option("--verbose", "-v", is_flag=True)
+def score(
+    db_path: Path,
+    csv_path: Path,
+    qualified_only: bool,
+    verbose: bool,
+) -> None:
+    """Dedupe + extract review keywords + Lane 1/3 score + write ranked CSV."""
+    _configure_logging(verbose)
+    log = logging.getLogger("leadgen")
+
+    log.info("Scoring leads from %s", db_path)
+    client = GooglePlacesClient()
+    store = LeadStore(db_path)
+    store.open()
+    try:
+        pipeline = LeadPipeline(client=client, store=store)
+        summary = pipeline.score()
+        log.info(
+            "Scored %d leads | groups=%d | qualified=%d (lane1=%d lane3=%d)",
+            summary.total_leads, summary.deduped_groups,
+            summary.qualified_count, summary.lane1_count, summary.lane3_count,
+        )
+        n = pipeline.export_scored_csv(csv_path, qualified_only=qualified_only)
+        log.info("Exported %d rows -> %s", n, csv_path)
     finally:
         store.close()
 

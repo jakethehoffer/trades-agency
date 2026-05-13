@@ -72,3 +72,67 @@ def test_scan_respects_skip_flags_and_categories_override(fake_api_key: str, tmp
         assert call_kwargs["categories"] == ["HVAC contractor", "Plumber"]
         assert call_kwargs["enrich"] is False
         assert call_kwargs["use_yelp"] is False
+
+
+def test_score_help_lists_options(fake_api_key: str, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    result = runner.invoke(cli, ["score", "--help"])
+    assert result.exit_code == 0
+    assert "--db" in result.output
+    assert "--csv" in result.output
+    assert "--qualified-only" in result.output
+
+
+def test_score_calls_pipeline_score_and_export(fake_api_key: str, tmp_path, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
+         patch("trades_agency.leadgen.cli.GooglePlacesClient"), \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        instance = MockPipeline.return_value
+        instance.score.return_value = MagicMock(
+            total_leads=10, deduped_groups=9,
+            qualified_count=5, lane1_count=3, lane3_count=2,
+        )
+        instance.export_scored_csv.return_value = 10
+        store_inst = MockStore.return_value
+        store_inst.count.return_value = 10
+
+        db = tmp_path / "leads.db"
+        csv_out = tmp_path / "scored.csv"
+        result = runner.invoke(cli, [
+            "score", "--db", str(db), "--csv", str(csv_out), "-v",
+        ])
+
+        assert result.exit_code == 0, result.output
+        instance.score.assert_called_once()
+        # qualified_only default is False
+        export_call = instance.export_scored_csv.call_args
+        assert export_call.kwargs.get("qualified_only") is False
+
+
+def test_score_passes_qualified_only_flag(fake_api_key: str, tmp_path, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
+         patch("trades_agency.leadgen.cli.GooglePlacesClient"), \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        instance = MockPipeline.return_value
+        instance.score.return_value = MagicMock(
+            total_leads=2, deduped_groups=2,
+            qualified_count=1, lane1_count=1, lane3_count=0,
+        )
+        instance.export_scored_csv.return_value = 1
+        store_inst = MockStore.return_value
+        store_inst.count.return_value = 2
+
+        db = tmp_path / "leads.db"
+        csv_out = tmp_path / "scored.csv"
+        result = runner.invoke(cli, [
+            "score", "--db", str(db), "--csv", str(csv_out), "--qualified-only",
+        ])
+
+        assert result.exit_code == 0, result.output
+        export_call = instance.export_scored_csv.call_args
+        assert export_call.kwargs.get("qualified_only") is True
