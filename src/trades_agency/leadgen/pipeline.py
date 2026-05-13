@@ -123,6 +123,10 @@ class LeadPipeline:
             for lead in list(self.store.all()):
                 if lead.source != _LS.GOOGLE_PLACES:
                     continue
+                # Idempotency: skip leads that already have enrichment data (per spec).
+                # Saves ~$0.017/call on re-scans.
+                if lead.hours_summary is not None:
+                    continue
                 try:
                     details: PlaceDetails = self.client.get_place_details(lead.place_id)
                 except Exception as exc:
@@ -145,6 +149,9 @@ class LeadPipeline:
                 if lead.source != _LS.GOOGLE_PLACES:
                     continue  # Yelp 'website' is a Yelp profile URL, not the real site
                 if not lead.website:
+                    continue
+                # Idempotency: skip if already scraped (per spec).
+                if self.store.get_enrichment(lead.place_id) is not None:
                     continue
                 try:
                     result: ScrapeResult = self._scraper.scrape(lead.website)

@@ -221,3 +221,38 @@ def test_scan_continues_when_one_category_fails(tmp_db_path: Path):
     assert result.unique_in_db == 1
     assert "HVAC contractor" in result.errors
     store.close()
+
+
+def test_scan_is_idempotent_on_enrichment(tmp_db_path: Path):
+    """Re-running scan does NOT re-fetch Place Details for already-enriched leads."""
+    google = MagicMock()
+    google.search.return_value = [_detailed_lead("g1")]
+    google.get_place_details.return_value = PlaceDetails(
+        place_id="g1", hours_summary="9-5",
+        business_types=["hvac_contractor"], photos_count=2, reviews=[],
+    )
+    yelp = MagicMock()
+    yelp.search.return_value = []
+    scraper = MagicMock()
+    scraper.scrape.return_value = ScrapeResult(
+        url="https://example.com/", jobber_detected=True, servicetitan_detected=False,
+        housecallpro_detected=False, online_booking_detected=False,
+        website_status_code=200, website_title="t",
+    )
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = scraper
+
+    # First scan: should call Place Details and scrape
+    pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+    assert google.get_place_details.call_count == 1
+    assert scraper.scrape.call_count == 1
+
+    # Second scan: idempotent — no additional Place Details or scrape calls
+    pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+    assert google.get_place_details.call_count == 1
+    assert scraper.scrape.call_count == 1
+    store.close()
