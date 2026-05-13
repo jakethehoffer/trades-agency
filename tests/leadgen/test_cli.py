@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 from click.testing import CliRunner
 
 from trades_agency.leadgen.cli import cli
+from trades_agency.leadgen.models import Lead, LeadSource
 
 
 def test_scan_help_lists_options(fake_api_key: str, monkeypatch):
@@ -197,3 +198,103 @@ def test_scan_skip_yelp_profiles_flag(fake_api_key: str, tmp_path, monkeypatch):
         assert result.exit_code == 0, result.output
         call_kwargs = instance.scan.call_args.kwargs
         assert call_kwargs["follow_yelp_profiles"] is False
+
+
+def test_draft_help_lists_options(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["draft", "--help"])
+    assert result.exit_code == 0
+    assert "--db" in result.output
+    assert "--csv" in result.output
+    assert "--max-leads" in result.output
+    assert "--regenerate" in result.output
+    assert "--dry-run" in result.output
+
+
+def test_draft_dry_run_does_not_call_anthropic(tmp_path, monkeypatch):
+    """--dry-run prints prompts for first 3 leads but never invokes Claude."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "TEST")
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    csv_out = tmp_path / "outreach.csv"
+    with patch("trades_agency.leadgen.cli.generate_sms_draft") as MockGen, \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        # Stub LeadStore.all() to return one qualified Lane 1 lead
+        lead = Lead(
+            place_id="g1",
+            name="Acme",
+            category="HVAC contractor",
+            city="Toronto",
+            source=LeadSource.GOOGLE_PLACES,
+            phone="+14165551234",
+            rating=4.5,
+            review_count=120,
+        )
+        store_inst = MockStore.return_value
+        store_inst.all.return_value = iter([lead])
+        store_inst.get_score.return_value = {
+            "lane": "lane1", "score": 85, "qualified": True,
+        }
+        store_inst.get_enrichment.return_value = None
+        store_inst.get_outreach_draft.return_value = None
+        store_inst.count.return_value = 1
+
+        result = runner.invoke(cli, [
+            "draft", "--db", str(db), "--csv", str(csv_out),
+            "--max-leads", "5", "--dry-run",
+        ])
+
+        assert result.exit_code == 0, result.output
+        MockGen.assert_not_called()
+
+
+def test_draft_skips_cached_leads_unless_regenerate(tmp_path, monkeypatch):
+    """Default behavior: leads with existing drafts are skipped (no API call).
+    --regenerate forces regeneration."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "TEST")
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    csv_out = tmp_path / "outreach.csv"
+    with patch("trades_agency.leadgen.cli.generate_sms_draft") as MockGen, \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        lead = Lead(
+            place_id="g1",
+            name="Acme",
+            category="HVAC contractor",
+            city="Toronto",
+            source=LeadSource.GOOGLE_PLACES,
+            phone="+14165551234",
+            rating=4.5,
+            review_count=120,
+        )
+        store_inst = MockStore.return_value
+        store_inst.all.return_value = iter([lead])
+        store_inst.get_score.return_value = {
+            "lane": "lane1", "score": 85, "qualified": True,
+        }
+        store_inst.get_enrichment.return_value = None
+        # Cached draft present — should skip generation
+        store_inst.get_outreach_draft.return_value = {
+            "place_id": "g1", "lane": "lane1", "sms_body": "cached",
+            "model_id": "m1", "generated_at": "2026-01-01T00:00:00+00:00",
+        }
+        store_inst.count.return_value = 1
+
+        result = runner.invoke(cli, [
+            "draft", "--db", str(db), "--csv", str(csv_out),
+            "--max-leads", "5",
+        ])
+
+        assert result.exit_code == 0, result.output
+        MockGen.assert_not_called()
+
+        # With --regenerate, the API should be called even though a draft exists
+        MockGen.return_value = "Regenerated SMS body."
+        store_inst.all.return_value = iter([lead])  # reset iterator
+        result2 = runner.invoke(cli, [
+            "draft", "--db", str(db), "--csv", str(csv_out),
+            "--max-leads", "5", "--regenerate",
+        ])
+        assert result2.exit_code == 0, result2.output
+        MockGen.assert_called_once()

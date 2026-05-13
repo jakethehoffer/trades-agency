@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import csv as _csv_mod  # avoid shadowing the --csv option name
+import json as _json
 import logging
+import os
 from pathlib import Path
 
 import click
 
 from .categories import ICP_CATEGORIES
 from .database import LeadStore
+from .outreach.sdr import generate_sms_draft
 from .pipeline import LeadPipeline
 from .sources.google_places import GooglePlacesClient
 
 DEFAULT_DB = Path("data/leads.db")
 DEFAULT_CSV = Path("data/leads-export.csv")
 DEFAULT_SCORED_CSV = Path("data/leads-scored.csv")
+DEFAULT_OUTREACH_CSV = Path("data/outreach-drafts.csv")
 
 
 @click.group()
@@ -140,6 +145,147 @@ def score(
         log.info("Exported %d rows -> %s", n, csv_path)
     finally:
         store.close()
+
+
+@cli.command()
+@click.option("--db", "db_path", default=DEFAULT_DB, type=click.Path(path_type=Path), show_default=True)
+@click.option("--csv", "csv_path", default=DEFAULT_OUTREACH_CSV, type=click.Path(path_type=Path), show_default=True)
+@click.option("--max-leads", default=50, show_default=True, type=int,
+              help="Cap drafts per invocation (cost safety)")
+@click.option("--regenerate", is_flag=True, help="Re-draft cached leads")
+@click.option("--dry-run", is_flag=True,
+              help="Print prompts for first 3 leads without calling the API")
+@click.option("--qualified-only/--no-qualified-only", default=True, show_default=True,
+              help="Skip leads with qualified=False")
+@click.option("--verbose", "-v", is_flag=True)
+def draft(
+    db_path: Path,
+    csv_path: Path,
+    max_leads: int,
+    regenerate: bool,
+    dry_run: bool,
+    qualified_only: bool,
+    verbose: bool,
+) -> None:
+    """Generate per-lead SMS drafts via Claude API, export to CSV."""
+    _configure_logging(verbose)
+    log = logging.getLogger("leadgen")
+
+    store = LeadStore(db_path)
+    store.open()
+    try:
+        # Collect qualified leads with Lane 1 or Lane 3 scores
+        candidates = []
+        for lead in store.all():
+            score_row = store.get_score(lead.place_id)
+            if score_row is None:
+                continue
+            if qualified_only and not score_row.get("qualified"):
+                continue
+            if score_row.get("lane") not in ("lane1", "lane3"):
+                continue
+            candidates.append((lead, score_row))
+
+        # Sort: lane1 first, then by score DESC, then by name
+        candidates.sort(key=lambda t: (
+            0 if t[1]["lane"] == "lane1" else 1,
+            -t[1].get("score", 0),
+            t[0].name,
+        ))
+
+        log.info("Drafting up to %d of %d qualified leads (dry_run=%s regenerate=%s)",
+                 max_leads, len(candidates), dry_run, regenerate)
+
+        drafted = 0
+        cached_skipped = 0
+
+        for lead, score_row in candidates:
+            if drafted >= max_leads:
+                break
+            existing = store.get_outreach_draft(lead.place_id)
+            if existing is not None and not regenerate:
+                cached_skipped += 1
+                continue
+            enrichment = store.get_enrichment(lead.place_id)
+
+            if dry_run:
+                # Show the assembled prompt for inspection
+                from .outreach.sdr import assemble_user_message
+                from .outreach.prompts import LANE1_SYSTEM_PROMPT, LANE3_SYSTEM_PROMPT
+                if drafted < 3:
+                    sys_prompt = LANE1_SYSTEM_PROMPT if score_row["lane"] == "lane1" else LANE3_SYSTEM_PROMPT
+                    user_msg = assemble_user_message(lead, enrichment, score_row)
+                    print(f"=== Lead {drafted + 1}: {lead.name} (lane={score_row['lane']}, score={score_row['score']}) ===")
+                    print("--- SYSTEM PROMPT (first 200 chars) ---")
+                    print(sys_prompt[:200] + "...")
+                    print("--- USER MESSAGE ---")
+                    print(user_msg)
+                    print()
+                drafted += 1
+                continue
+
+            try:
+                sms_body = generate_sms_draft(lead, enrichment, score_row)
+            except Exception as exc:
+                log.warning("Draft %s failed: %s", lead.place_id, exc)
+                continue
+            store.upsert_outreach_draft(
+                lead.place_id,
+                lane=score_row["lane"],
+                sms_body=sms_body,
+                model_id=os.environ.get("CLAUDE_MODEL_OVERRIDE", "claude-sonnet-4-5"),
+            )
+            drafted += 1
+
+        if not dry_run:
+            n = _export_drafts_csv(store, csv_path)
+            log.info("Drafted: %d new | Cached skipped: %d | Exported: %d -> %s",
+                     drafted, cached_skipped, n, csv_path)
+        else:
+            log.info("Dry run complete. %d leads inspected.", drafted)
+    finally:
+        store.close()
+
+
+def _export_drafts_csv(store: LeadStore, out_path: Path) -> int:
+    """Export all leads with cached drafts to the outreach CSV."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cols = [
+        "place_id", "name", "lane", "score", "category", "all_categories_json",
+        "phone", "address", "rating", "review_count", "sms_body", "generated_at",
+    ]
+    rows = []
+    for lead in store.all():
+        draft = store.get_outreach_draft(lead.place_id)
+        if draft is None:
+            continue
+        score_row = store.get_score(lead.place_id) or {}
+        cats = store.get_categories(lead.place_id)
+        rows.append({
+            "place_id": lead.place_id,
+            "name": lead.name,
+            "lane": draft["lane"],
+            "score": score_row.get("score", 0),
+            "category": lead.category,
+            "all_categories_json": _json.dumps(cats),
+            "phone": lead.phone or "",
+            "address": lead.address or "",
+            "rating": "" if lead.rating is None else lead.rating,
+            "review_count": lead.review_count,
+            "sms_body": draft["sms_body"],
+            "generated_at": draft["generated_at"],
+        })
+    rows.sort(key=lambda r: (
+        0 if r["lane"] == "lane1" else 1,
+        -(r["score"] or 0),
+        r["name"],
+    ))
+    with out_path.open("w", newline="", encoding="utf-8") as fh:
+        writer = _csv_mod.DictWriter(fh, fieldnames=cols)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+    return len(rows)
 
 
 def _configure_logging(verbose: bool) -> None:
