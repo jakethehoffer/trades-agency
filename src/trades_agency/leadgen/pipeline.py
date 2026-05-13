@@ -70,7 +70,7 @@ CSV_COLUMNS = [
     "top_review_text",
 ]
 
-# Plan 3 adds these 8 columns to the CSV. export_scored_csv writes all 29.
+# Plan 3 adds these 9 columns to the CSV. export_scored_csv writes all 30.
 SCORED_CSV_COLUMNS = CSV_COLUMNS + [
     "canonical_lead_id",
     "lane",
@@ -293,7 +293,7 @@ class LeadPipeline:
     def export_scored_csv(
         self, out_path: Path, *, qualified_only: bool = False,
     ) -> int:
-        """Write the full 29-col scored CSV, sorted by score DESC, then name ASC."""
+        """Write the full 30-col scored CSV, sorted by score DESC, then name ASC."""
         out_path.parent.mkdir(parents=True, exist_ok=True)
 
         leads = list(self.store.all())
