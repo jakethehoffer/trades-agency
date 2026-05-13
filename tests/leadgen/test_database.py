@@ -154,3 +154,91 @@ def test_open_is_idempotent_on_existing_pre_plan2_db(tmp_db_path: Path):
     assert rows[0].business_types is None
     assert rows[0].photos_count is None
     store.close()
+
+
+def test_upsert_enrichment_inserts_new_row(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_enrichment(
+        "p1",
+        jobber_detected=True,
+        servicetitan_detected=False,
+        housecallpro_detected=False,
+        online_booking_detected=True,
+        website_status_code=200,
+        website_title="Acme HVAC — Toronto",
+    )
+    enr = store.get_enrichment("p1")
+    assert enr is not None
+    assert enr["jobber_detected"] is True
+    assert enr["servicetitan_detected"] is False
+    assert enr["online_booking_detected"] is True
+    assert enr["website_status_code"] == 200
+    assert enr["website_title"] == "Acme HVAC — Toronto"
+    store.close()
+
+
+def test_upsert_enrichment_replaces_existing(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_enrichment(
+        "p1", jobber_detected=False, servicetitan_detected=False,
+        housecallpro_detected=False, online_booking_detected=False,
+        website_status_code=200, website_title="Old",
+    )
+    store.upsert_enrichment(
+        "p1", jobber_detected=True, servicetitan_detected=False,
+        housecallpro_detected=False, online_booking_detected=False,
+        website_status_code=200, website_title="New",
+    )
+    enr = store.get_enrichment("p1")
+    assert enr["jobber_detected"] is True
+    assert enr["website_title"] == "New"
+    store.close()
+
+
+def test_get_enrichment_returns_none_when_absent(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    assert store.get_enrichment("p1") is None
+    store.close()
+
+
+def test_save_reviews_inserts_rows(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.save_reviews("p1", [
+        {"author": "Alice", "rating": 5, "text": "Great service!", "relative_time": "2 weeks ago"},
+        {"author": "Bob",   "rating": 4, "text": "Quick response.", "relative_time": "1 month ago"},
+    ])
+    rows = store.reviews_for("p1")
+    assert len(rows) == 2
+    texts = {r["text"] for r in rows}
+    assert texts == {"Great service!", "Quick response."}
+    store.close()
+
+
+def test_save_reviews_dedupes_on_place_and_text(tmp_db_path: Path):
+    """Re-running save_reviews with the same (place_id, text) must NOT duplicate."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    review = {"author": "Alice", "rating": 5, "text": "Great service!", "relative_time": "2 weeks ago"}
+    store.save_reviews("p1", [review])
+    store.save_reviews("p1", [review, review])  # re-save, including duplicate within batch
+    rows = store.reviews_for("p1")
+    assert len(rows) == 1
+    store.close()
+
+
+def test_save_reviews_empty_list_is_no_op(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.save_reviews("p1", [])
+    assert store.reviews_for("p1") == []
+    store.close()
