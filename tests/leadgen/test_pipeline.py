@@ -507,7 +507,10 @@ def test_scan_phase4_yelp_profile_follow_happy_path(tmp_db_path: Path):
         "trades_agency.leadgen.pipeline.fetch_yelp_profile",
         return_value="<html><a href='https://acmehvac.example/'>site</a></html>",
     ):
-        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+        pipeline.scan(
+            categories=["HVAC contractor"], city="Toronto",
+            enrich=True, follow_yelp_profiles=True,
+        )
 
     # Yelp lead enrichment is populated
     enr = store.get_enrichment("y1")
@@ -622,4 +625,71 @@ def test_run_and_scan_raise_when_client_is_none(tmp_db_path: Path):
     with pytest.raises(RuntimeError, match="client"):
         pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=False)
 
+    store.close()
+
+
+def test_scan_default_follow_yelp_profiles_is_false(tmp_db_path: Path):
+    """Plan 5 cleanup: default flipped to False to avoid wasted Cloudflare-blocked fetches."""
+    google = MagicMock()
+    google.search.return_value = [_detailed_lead("g1")]
+    google.get_place_details.return_value = PlaceDetails(
+        place_id="g1", hours_summary="Mon-Fri 9-5",
+        business_types=["hvac_contractor"], photos_count=2, reviews=[],
+    )
+    yelp = MagicMock()
+    yelp.search.return_value = [_yelp_lead("y1")]
+    scraper = MagicMock()
+    scraper.scrape.return_value = ScrapeResult(
+        url="https://example.com/", jobber_detected=False, servicetitan_detected=False,
+        housecallpro_detected=False, online_booking_detected=False,
+        website_status_code=200, website_title="Acme",
+    )
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = scraper
+
+    # Don't pass follow_yelp_profiles — must default to False
+    with patch("trades_agency.leadgen.pipeline.fetch_yelp_profile") as mock_fetch:
+        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+        mock_fetch.assert_not_called()
+    store.close()
+
+
+def test_scan_logs_category_divergence_warning(tmp_db_path: Path, caplog):
+    """When leads.category counts diverge from lead_categories junction by >20%,
+    scan completion logs a warning so consumers know to query the junction."""
+    import logging
+    google = MagicMock()
+    yelp = MagicMock()
+    yelp.search.return_value = []
+    # Craft a divergence: same lead appears in 2 categories.
+    # First call returns lead under HVAC (sets leads.category=HVAC).
+    # Second call returns same lead under Plumber (junction gets Plumber, leads.category stays HVAC).
+    same_lead = _detailed_lead("g-shared")
+    google.search.side_effect = [
+        [same_lead],  # HVAC search
+        [same_lead],  # Plumber search
+    ]
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = MagicMock()
+
+    caplog.set_level(logging.WARNING, logger="leadgen.pipeline")
+    pipeline.scan(
+        categories=["HVAC contractor", "Plumber"],
+        city="Toronto",
+        enrich=False,
+    )
+
+    # We expect: leads.category=HVAC for 1 lead; junction has HVAC=1, Plumber=1.
+    # Plumber junction (1) vs leads.category=Plumber (0) → 100% divergence → warn.
+    divergence_warnings = [r for r in caplog.records
+                           if "divergence" in r.message.lower()]
+    assert len(divergence_warnings) >= 1
     store.close()

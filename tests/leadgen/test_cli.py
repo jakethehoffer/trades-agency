@@ -174,7 +174,7 @@ def test_score_does_not_require_google_api_key(tmp_path, monkeypatch):
         assert client_arg is None
 
 
-def test_scan_skip_yelp_profiles_flag(fake_api_key: str, tmp_path, monkeypatch):
+def test_scan_enable_yelp_profiles_flag(fake_api_key: str, tmp_path, monkeypatch):
     monkeypatch.setenv("YELP_API_KEY", "TEST")
     runner = CliRunner()
     with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
@@ -192,12 +192,12 @@ def test_scan_skip_yelp_profiles_flag(fake_api_key: str, tmp_path, monkeypatch):
         csv_out = tmp_path / "leads.csv"
         result = runner.invoke(cli, [
             "scan", "--db", str(db), "--csv", str(csv_out),
-            "--skip-yelp-profiles",
+            "--enable-yelp-profiles",
         ])
 
         assert result.exit_code == 0, result.output
         call_kwargs = instance.scan.call_args.kwargs
-        assert call_kwargs["follow_yelp_profiles"] is False
+        assert call_kwargs["follow_yelp_profiles"] is True
 
 
 def test_draft_help_lists_options(monkeypatch):

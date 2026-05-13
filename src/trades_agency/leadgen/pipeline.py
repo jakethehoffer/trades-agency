@@ -113,7 +113,7 @@ class LeadPipeline:
         *,
         enrich: bool = True,
         use_yelp: bool = True,
-        follow_yelp_profiles: bool = True,
+        follow_yelp_profiles: bool = False,
     ) -> ScanResult:
         if self.client is None:
             raise RuntimeError("LeadPipeline.scan() requires a client")
@@ -244,6 +244,23 @@ class LeadPipeline:
                         website_title=result.website_title,
                     )
                     scraped += 1
+
+        # Plan 5: category-divergence warning. leads.category is first-seen-wins,
+        # but the lead_categories junction tracks every match. Consumers querying
+        # `SELECT category, COUNT(*) FROM leads` get stale counts. Warn so they
+        # know to use count_by_category() on the junction instead.
+        junction_counts = self.store.count_by_category()
+        leads_counts_cursor = self.store._conn.execute(
+            "SELECT category, COUNT(*) AS n FROM leads GROUP BY category"
+        )
+        leads_counts = {row["category"]: row["n"] for row in leads_counts_cursor.fetchall()}
+        for cat, jn in junction_counts.items():
+            ln = leads_counts.get(cat, 0)
+            if jn > 0 and abs(jn - ln) / jn > 0.20:
+                log.warning(
+                    "Category %r divergence: leads.category=%d vs lead_categories=%d "
+                    "(query the junction for accurate counts)", cat, ln, jn,
+                )
 
         return ScanResult(
             total_fetched=total_fetched,

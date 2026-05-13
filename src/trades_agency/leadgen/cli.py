@@ -57,7 +57,8 @@ def run(category: str, city: str, db_path: Path, csv_path: Path, verbose: bool) 
 @click.option("--csv", "csv_path", default=DEFAULT_CSV, type=click.Path(path_type=Path), show_default=True)
 @click.option("--skip-yelp", is_flag=True, help="Skip the Yelp Fusion source")
 @click.option("--skip-enrich", is_flag=True, help="Skip Place Details + website scrape")
-@click.option("--skip-yelp-profiles", is_flag=True, help="Skip Phase 4 Yelp profile follow + scrape")
+@click.option("--enable-yelp-profiles", is_flag=True,
+              help="Enable Phase 4 Yelp profile follow (currently blocked by Yelp's WAF; default off)")
 @click.option(
     "--categories",
     "categories_override",
@@ -71,7 +72,7 @@ def scan(
     csv_path: Path,
     skip_yelp: bool,
     skip_enrich: bool,
-    skip_yelp_profiles: bool,
+    enable_yelp_profiles: bool,
     categories_override: str | None,
     verbose: bool,
 ) -> None:
@@ -86,7 +87,7 @@ def scan(
 
     log.info(
         "Scanning %d categories in %s | yelp=%s enrich=%s yelp_profiles=%s",
-        len(categories), city, not skip_yelp, not skip_enrich, not skip_yelp_profiles,
+        len(categories), city, not skip_yelp, not skip_enrich, enable_yelp_profiles,
     )
 
     client = GooglePlacesClient()
@@ -99,7 +100,7 @@ def scan(
             city=city,
             enrich=not skip_enrich,
             use_yelp=not skip_yelp,
-            follow_yelp_profiles=not skip_yelp_profiles,
+            follow_yelp_profiles=enable_yelp_profiles,
         )
         log.info(
             "Scan complete: fetched=%d unique=%d enriched=%d scraped=%d errors=%d",
