@@ -595,3 +595,30 @@ def test_scan_phase4_idempotent_on_existing_enrichment(tmp_db_path: Path):
     fetch_mock.assert_not_called()
     scraper.scrape.assert_not_called()
     store.close()
+
+
+def test_score_pipeline_works_with_client_none(tmp_db_path: Path):
+    """score() is pure compute — must work without a Google client."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_full_lead("g1"))
+
+    pipeline = LeadPipeline(client=None, store=store)
+    summary = pipeline.score()
+    assert summary.total_leads == 1
+    store.close()
+
+
+def test_run_and_scan_raise_when_client_is_none(tmp_db_path: Path):
+    """run() and scan() require a client — must raise clear error if None."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=None, store=store)
+
+    with pytest.raises(RuntimeError, match="client"):
+        pipeline.run(category="HVAC contractor", city="Toronto")
+
+    with pytest.raises(RuntimeError, match="client"):
+        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=False)
+
+    store.close()

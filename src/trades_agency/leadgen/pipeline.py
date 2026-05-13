@@ -93,13 +93,15 @@ SCORED_CSV_COLUMNS = CSV_COLUMNS + [
 
 
 class LeadPipeline:
-    def __init__(self, client: LeadSourceClient, store: LeadStore) -> None:
+    def __init__(self, client: LeadSourceClient | None, store: LeadStore) -> None:
         self.client = client
         self.store = store
         self._yelp: YelpClient | None = None
         self._scraper: WebsiteScraper | None = None
 
     def run(self, category: str, city: str) -> RunResult:
+        if self.client is None:
+            raise RuntimeError("LeadPipeline.run() requires a client")
         leads = self.client.search(category=category, city=city)
         stored = sum(self.store.upsert(lead) for lead in leads)
         return RunResult(fetched=len(leads), stored=stored)
@@ -113,6 +115,8 @@ class LeadPipeline:
         use_yelp: bool = True,
         follow_yelp_profiles: bool = True,
     ) -> ScanResult:
+        if self.client is None:
+            raise RuntimeError("LeadPipeline.scan() requires a client")
         if self._yelp is None and use_yelp:
             self._yelp = YelpClient()
         if self._scraper is None and enrich:
