@@ -48,19 +48,26 @@ def name_similarity(a: str, b: str) -> int:
 
 
 def _canonical_rank(lead: Lead) -> tuple:
-    """Sort key — higher tuple wins canonical status within a group.
+    """Preference tuple — higher = stronger canonical candidate.
 
-    Preference order:
+    Preference order (applied via tuple comparison):
       1. Source = Google Places (Yelp 'website' is the Yelp profile URL, not the real site)
       2. Has website populated
       3. Higher review_count
-      4. Lower place_id (stable tiebreaker)
+
+    Tiebreaker (lower place_id wins) is applied separately in assign_canonicals
+    via a deterministic sort that combines this rank with place_id.
     """
     is_google = 1 if lead.source == LeadSource.GOOGLE_PLACES else 0
     has_website = 1 if lead.website else 0
     rc = lead.review_count or 0
-    # Negate place_id for ASC tiebreaker via DESC sort
-    return (is_google, has_website, rc, -hash(lead.place_id))
+    return (is_google, has_website, rc)
+
+
+def _pick_canonical(group: list[Lead]) -> Lead:
+    """Pick the canonical lead from a match group: highest _canonical_rank,
+    ties broken by lowest place_id (lexicographic, deterministic)."""
+    return min(group, key=lambda l: (tuple(-x for x in _canonical_rank(l)), l.place_id))
 
 
 def assign_canonicals(leads: list[Lead]) -> dict[str, str]:
@@ -79,7 +86,7 @@ def assign_canonicals(leads: list[Lead]) -> dict[str, str]:
 
     # Phase 1: phone-based grouping
     for group in groups.values():
-        canonical = max(group, key=_canonical_rank)
+        canonical = _pick_canonical(group)
         for lead in group:
             mapping[lead.place_id] = canonical.place_id
 

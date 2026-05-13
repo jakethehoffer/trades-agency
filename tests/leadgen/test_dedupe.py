@@ -83,3 +83,26 @@ def test_assign_canonicals_groups_leads_with_same_phone():
     # Google wins tiebreaker (more enrichment)
     assert mapping["g1"] == "g1"
     assert mapping["y1"] == "g1"
+
+
+def test_assign_canonicals_fuzzy_skips_when_city_differs():
+    """Phone-less leads with same name but different cities must NOT merge."""
+    a = _lead("a1", phone=None, name="Acme HVAC", city="Toronto")
+    b = _lead("b1", phone=None, name="Acme HVAC Services", city="Montreal")
+    mapping = assign_canonicals([a, b])
+    # Both are their own canonicals — city guard prevented the fuzzy merge
+    assert mapping["a1"] == "a1"
+    assert mapping["b1"] == "b1"
+
+
+def test_assign_canonicals_phone_tiebreak_is_stable_by_place_id():
+    """When two leads tie on (source, has_website, review_count), the
+    lexicographically smaller place_id wins. Must be deterministic, not
+    dependent on PYTHONHASHSEED."""
+    # Two identical-rank leads (both Yelp, both no website, both 0 reviews)
+    z = _lead("z-lead", phone="+14165550000", source=LeadSource.YELP)
+    a = _lead("a-lead", phone="(416) 555-0000", source=LeadSource.YELP)
+    mapping = assign_canonicals([z, a])
+    # "a-lead" < "z-lead" lexicographically, so a-lead is canonical
+    assert mapping["a-lead"] == "a-lead"
+    assert mapping["z-lead"] == "a-lead"
