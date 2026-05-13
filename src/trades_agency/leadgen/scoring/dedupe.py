@@ -101,8 +101,14 @@ def assign_canonicals(leads: list[Lead]) -> dict[str, str]:
             ):
                 # Compare ranks — promote the better one to canonical
                 if _canonical_rank(lead) > _canonical_rank(canon):
-                    # New lead outranks current canonical; swap
-                    mapping[canon.place_id] = lead.place_id
+                    # New lead outranks current canonical; swap.
+                    # Critical: re-point ALL prior leads that map to the old canonical,
+                    # not just the canonical itself, so the mapping remains a true
+                    # equivalence partition (no dangling pointers through a former canonical).
+                    old_canonical_id = canon.place_id
+                    for pid, target in list(mapping.items()):
+                        if target == old_canonical_id:
+                            mapping[pid] = lead.place_id
                     fuzzy_canonicals[fuzzy_canonicals.index(canon)] = lead
                     mapping[lead.place_id] = lead.place_id
                 else:

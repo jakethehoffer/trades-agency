@@ -106,3 +106,31 @@ def test_assign_canonicals_phone_tiebreak_is_stable_by_place_id():
     # "a-lead" < "z-lead" lexicographically, so a-lead is canonical
     assert mapping["a-lead"] == "a-lead"
     assert mapping["z-lead"] == "a-lead"
+
+
+def test_assign_canonicals_fuzzy_swap_repoints_prior_duplicates():
+    """When phase 2 promotes a new canonical, prior leads that mapped to the
+    old canonical must be re-pointed to the new one — no dangling pointers."""
+    # Three phone-less leads, fuzzy-matching names, same city. Order matters:
+    # 1. low_a (Yelp, no website) — becomes initial canonical
+    # 2. low_b (Yelp, no website) — matches low_a, lower rank, points to low_a
+    # 3. high (Google, has website) — matches low_a, HIGHER rank, swaps in
+    # After swap: all three should map to "high" — including low_b, which had
+    # mapped to low_a before high arrived.
+    low_a = _lead(
+        "low-a", phone=None, name="Acme HVAC", city="Toronto",
+        source=LeadSource.YELP,
+    )
+    low_b = _lead(
+        "low-b", phone=None, name="Acme HVAC Services", city="Toronto",
+        source=LeadSource.YELP,
+    )
+    high = _lead(
+        "high", phone=None, name="Acme HVAC Inc", city="Toronto",
+        source=LeadSource.GOOGLE_PLACES, website="https://acmehvac.example/",
+    )
+    mapping = assign_canonicals([low_a, low_b, high])
+    # high outranks low_a, so high becomes canonical. low_b must re-point too.
+    assert mapping["high"] == "high"
+    assert mapping["low-a"] == "high"
+    assert mapping["low-b"] == "high"
