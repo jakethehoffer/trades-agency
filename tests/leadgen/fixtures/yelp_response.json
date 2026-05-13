@@ -1,0 +1,35 @@
+{
+  "businesses": [
+    {
+      "id": "yelp-bbb-toronto-hvac-1",
+      "name": "Solo HVAC Operator",
+      "display_phone": "+1 416-555-0001",
+      "location": {
+        "display_address": ["123 Yonge St", "Toronto, ON M5C 1W4"]
+      },
+      "url": "https://www.yelp.com/biz/solo-hvac-toronto",
+      "rating": 4.5,
+      "review_count": 8,
+      "categories": [{"alias": "hvac", "title": "Heating & Air Conditioning/HVAC"}],
+      "coordinates": {"latitude": 43.65, "longitude": -79.38}
+    },
+    {
+      "id": "yelp-no-phone-456",
+      "name": "Minimal Listing",
+      "location": {"display_address": ["Toronto, ON"]},
+      "url": "https://www.yelp.com/biz/minimal-toronto",
+      "rating": 4.0,
+      "review_count": 0,
+      "categories": [{"alias": "hvac", "title": "Heating & Air Conditioning/HVAC"}]
+    },
+    {
+      "id": "yelp-no-categories-789",
+      "name": "Bare Bones HVAC",
+      "display_phone": "+1 647-555-0099",
+      "location": {"display_address": ["50 King St E", "Toronto, ON"]},
+      "url": "https://www.yelp.com/biz/bare-bones",
+      "rating": 5.0,
+      "review_count": 3
+    }
+  ]
+}
