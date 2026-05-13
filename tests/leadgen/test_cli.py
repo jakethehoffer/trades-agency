@@ -1,0 +1,74 @@
+from unittest.mock import MagicMock, patch
+
+from click.testing import CliRunner
+
+from trades_agency.leadgen.cli import cli
+
+
+def test_scan_help_lists_options(fake_api_key: str, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    result = runner.invoke(cli, ["scan", "--help"])
+    assert result.exit_code == 0
+    assert "--city" in result.output
+    assert "--skip-yelp" in result.output
+    assert "--skip-enrich" in result.output
+    assert "--categories" in result.output
+
+
+def test_scan_calls_pipeline_with_defaults(fake_api_key: str, tmp_path, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
+         patch("trades_agency.leadgen.cli.GooglePlacesClient") as MockGoogle, \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        instance = MockPipeline.return_value
+        instance.scan.return_value = MagicMock(
+            total_fetched=10, unique_in_db=8, enriched_count=5, scraped_count=4, errors={}
+        )
+        instance.export_csv.return_value = 8
+        store_inst = MockStore.return_value
+        store_inst.count.return_value = 8
+
+        db = tmp_path / "leads.db"
+        csv_out = tmp_path / "leads.csv"
+        result = runner.invoke(cli, [
+            "scan", "--db", str(db), "--csv", str(csv_out), "-v",
+        ])
+
+        assert result.exit_code == 0, result.output
+        # Default uses all 10 categories
+        call_kwargs = instance.scan.call_args.kwargs
+        assert len(call_kwargs["categories"]) == 10
+        assert call_kwargs["city"] == "Toronto"
+        assert call_kwargs["enrich"] is True
+        assert call_kwargs["use_yelp"] is True
+
+
+def test_scan_respects_skip_flags_and_categories_override(fake_api_key: str, tmp_path, monkeypatch):
+    monkeypatch.setenv("YELP_API_KEY", "TEST")
+    runner = CliRunner()
+    with patch("trades_agency.leadgen.cli.LeadPipeline") as MockPipeline, \
+         patch("trades_agency.leadgen.cli.GooglePlacesClient"), \
+         patch("trades_agency.leadgen.cli.LeadStore") as MockStore:
+        instance = MockPipeline.return_value
+        instance.scan.return_value = MagicMock(
+            total_fetched=2, unique_in_db=2, enriched_count=0, scraped_count=0, errors={}
+        )
+        instance.export_csv.return_value = 2
+        store_inst = MockStore.return_value
+        store_inst.count.return_value = 2
+
+        db = tmp_path / "leads.db"
+        csv_out = tmp_path / "leads.csv"
+        result = runner.invoke(cli, [
+            "scan", "--db", str(db), "--csv", str(csv_out),
+            "--skip-yelp", "--skip-enrich",
+            "--categories", "HVAC contractor,Plumber",
+        ])
+
+        assert result.exit_code == 0, result.output
+        call_kwargs = instance.scan.call_args.kwargs
+        assert call_kwargs["categories"] == ["HVAC contractor", "Plumber"]
+        assert call_kwargs["enrich"] is False
+        assert call_kwargs["use_yelp"] is False
