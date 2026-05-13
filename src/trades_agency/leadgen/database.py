@@ -174,6 +174,28 @@ INSERT OR IGNORE INTO lead_categories (place_id, category, first_seen_at)
 SELECT place_id, category, fetched_at FROM leads WHERE category IS NOT NULL;
 """
 
+OUTREACH_DRAFTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_outreach_drafts (
+    place_id     TEXT PRIMARY KEY REFERENCES leads(place_id),
+    lane         TEXT NOT NULL,
+    sms_body     TEXT NOT NULL,
+    model_id     TEXT NOT NULL,
+    generated_at TEXT NOT NULL
+);
+"""
+
+OUTREACH_DRAFTS_INDEX = "CREATE INDEX IF NOT EXISTS idx_lead_outreach_drafts_lane ON lead_outreach_drafts(lane);"
+
+OUTREACH_DRAFTS_UPSERT = """
+INSERT INTO lead_outreach_drafts (place_id, lane, sms_body, model_id, generated_at)
+VALUES (:place_id, :lane, :sms_body, :model_id, :generated_at)
+ON CONFLICT(place_id) DO UPDATE SET
+    lane         = excluded.lane,
+    sms_body     = excluded.sms_body,
+    model_id     = excluded.model_id,
+    generated_at = excluded.generated_at;
+"""
+
 
 def _apply_migrations(conn: sqlite3.Connection) -> None:
     for stmt in MIGRATIONS:
@@ -206,6 +228,8 @@ class LeadStore:
         self._conn.execute(LEAD_CATEGORIES_SCHEMA)
         self._conn.execute(LEAD_CATEGORIES_INDEX)
         self._conn.execute(LEAD_CATEGORIES_BACKFILL)
+        self._conn.execute(OUTREACH_DRAFTS_SCHEMA)
+        self._conn.execute(OUTREACH_DRAFTS_INDEX)
         self._conn.commit()
 
     def close(self) -> None:
@@ -447,3 +471,43 @@ class LeadStore:
             "SELECT category, COUNT(*) AS n FROM lead_categories GROUP BY category ORDER BY category ASC"
         )
         return {row["category"]: row["n"] for row in cur.fetchall()}
+
+    # ---- Plan 5: outreach drafts -------------------------------------------
+
+    def upsert_outreach_draft(
+        self,
+        place_id: str,
+        *,
+        lane: str,
+        sms_body: str,
+        model_id: str,
+    ) -> None:
+        """Insert or replace an SMS draft for this lead."""
+        assert self._conn is not None, "open() first"
+        params = {
+            "place_id": place_id,
+            "lane": lane,
+            "sms_body": sms_body,
+            "model_id": model_id,
+            "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+        }
+        self._conn.execute(OUTREACH_DRAFTS_UPSERT, params)
+        self._conn.commit()
+
+    def get_outreach_draft(self, place_id: str) -> dict | None:
+        """Return the latest draft for this lead, or None."""
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT * FROM lead_outreach_drafts WHERE place_id = ?",
+            (place_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "place_id": row["place_id"],
+            "lane": row["lane"],
+            "sms_body": row["sms_body"],
+            "model_id": row["model_id"],
+            "generated_at": row["generated_at"],
+        }

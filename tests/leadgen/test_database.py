@@ -465,3 +465,47 @@ def test_upsert_does_not_overwrite_category_on_conflict(tmp_db_path: Path):
     rows = list(store.all())
     assert rows[0].category == "HVAC contractor"
     store.close()
+
+
+def test_upsert_outreach_draft_inserts_new_row(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_outreach_draft(
+        "p1",
+        lane="lane1",
+        sms_body="Hi Acme - Toronto SMS body. Reply STOP to opt out.",
+        model_id="claude-sonnet-4-5",
+    )
+    draft = store.get_outreach_draft("p1")
+    assert draft is not None
+    assert draft["lane"] == "lane1"
+    assert draft["sms_body"].startswith("Hi Acme")
+    assert draft["model_id"] == "claude-sonnet-4-5"
+    assert "generated_at" in draft
+    store.close()
+
+
+def test_upsert_outreach_draft_replaces_on_conflict(tmp_db_path: Path):
+    """Re-upserting with the same place_id replaces the prior draft (--regenerate)."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_outreach_draft(
+        "p1", lane="lane1", sms_body="first draft", model_id="m1",
+    )
+    store.upsert_outreach_draft(
+        "p1", lane="lane1", sms_body="second draft", model_id="m2",
+    )
+    draft = store.get_outreach_draft("p1")
+    assert draft["sms_body"] == "second draft"
+    assert draft["model_id"] == "m2"
+    store.close()
+
+
+def test_get_outreach_draft_returns_none_when_absent(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    assert store.get_outreach_draft("p1") is None
+    store.close()
