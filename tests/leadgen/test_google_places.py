@@ -5,7 +5,12 @@ import pytest
 import responses
 
 from trades_agency.leadgen.models import LeadSource
-from trades_agency.leadgen.sources.google_places import GooglePlacesClient, PLACES_TEXT_SEARCH_URL
+from trades_agency.leadgen.sources.google_places import (
+    GooglePlacesClient,
+    PLACES_TEXT_SEARCH_URL,
+    PLACE_DETAILS_URL_TEMPLATE,
+    PlaceDetails,
+)
 
 
 @pytest.fixture
@@ -93,3 +98,64 @@ def test_client_requires_api_key(monkeypatch: pytest.MonkeyPatch):
     )
     with pytest.raises(RuntimeError, match="GOOGLE_PLACES_API_KEY"):
         GooglePlacesClient()
+
+
+@pytest.fixture
+def place_details_payload(fixtures_dir: Path) -> dict:
+    return json.loads((fixtures_dir / "place_details_response.json").read_text())
+
+
+@responses.activate
+def test_get_place_details_returns_typed_result(fake_api_key: str, place_details_payload: dict):
+    url = PLACE_DETAILS_URL_TEMPLATE.format(place_id="ChIJ_aaa111")
+    responses.add(responses.GET, url, json=place_details_payload, status=200)
+    client = GooglePlacesClient()
+    details = client.get_place_details("ChIJ_aaa111")
+    assert isinstance(details, PlaceDetails)
+    assert "Monday: 8:00 AM" in details.hours_summary
+    assert details.business_types == ["hvac_contractor", "plumber", "point_of_interest", "establishment"]
+    assert details.photos_count == 3
+    assert len(details.reviews) == 2
+    assert details.reviews[0]["author"] == "Jane D."
+    assert details.reviews[0]["rating"] == 5
+    assert details.reviews[0]["text"].startswith("Excellent service")
+    assert details.reviews[0]["relative_time"] == "2 weeks ago"
+
+
+@responses.activate
+def test_get_place_details_handles_missing_optional_fields(fake_api_key: str):
+    url = PLACE_DETAILS_URL_TEMPLATE.format(place_id="ChIJ_minimal")
+    responses.add(
+        responses.GET,
+        url,
+        json={"id": "ChIJ_minimal", "displayName": {"text": "Bare Bones"}},
+        status=200,
+    )
+    client = GooglePlacesClient()
+    details = client.get_place_details("ChIJ_minimal")
+    assert details.hours_summary is None
+    assert details.business_types == []
+    assert details.photos_count == 0
+    assert details.reviews == []
+
+
+@responses.activate
+def test_get_place_details_sends_correct_headers(fake_api_key: str, place_details_payload: dict):
+    url = PLACE_DETAILS_URL_TEMPLATE.format(place_id="ChIJ_aaa111")
+    responses.add(responses.GET, url, json=place_details_payload, status=200)
+    client = GooglePlacesClient()
+    client.get_place_details("ChIJ_aaa111")
+    req = responses.calls[0].request
+    assert req.headers["X-Goog-Api-Key"] == fake_api_key
+    assert "regularOpeningHours" in req.headers["X-Goog-FieldMask"]
+    assert "reviews" in req.headers["X-Goog-FieldMask"]
+    assert "photos" in req.headers["X-Goog-FieldMask"]
+
+
+@responses.activate
+def test_get_place_details_raises_on_http_error(fake_api_key: str):
+    url = PLACE_DETAILS_URL_TEMPLATE.format(place_id="ChIJ_bad")
+    responses.add(responses.GET, url, json={"error": "not found"}, status=404)
+    client = GooglePlacesClient()
+    with pytest.raises(RuntimeError, match="404"):
+        client.get_place_details("ChIJ_bad")

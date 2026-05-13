@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass, field
 
 import requests
 from dotenv import load_dotenv
@@ -8,8 +9,9 @@ from dotenv import load_dotenv
 from ..models import Lead, LeadSource
 
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+PLACE_DETAILS_URL_TEMPLATE = "https://places.googleapis.com/v1/places/{place_id}"
 
-FIELD_MASK = ",".join([
+SEARCH_FIELD_MASK = ",".join([
     "places.id",
     "places.displayName",
     "places.formattedAddress",
@@ -20,6 +22,24 @@ FIELD_MASK = ",".join([
     "places.userRatingCount",
 ])
 
+DETAILS_FIELD_MASK = ",".join([
+    "id",
+    "displayName",
+    "regularOpeningHours.weekdayDescriptions",
+    "types",
+    "photos",
+    "reviews",
+])
+
+
+@dataclass
+class PlaceDetails:
+    place_id: str
+    hours_summary: str | None
+    business_types: list[str]
+    photos_count: int
+    reviews: list[dict] = field(default_factory=list)
+
 
 class GooglePlacesClient:
     def __init__(self, api_key: str | None = None, timeout: float = 20.0) -> None:
@@ -29,12 +49,14 @@ class GooglePlacesClient:
             raise RuntimeError("GOOGLE_PLACES_API_KEY not set in environment or .env")
         self.timeout = timeout
 
+    # ---- Text Search (unchanged from Plan 1) ----------------------------------
+
     def search(self, category: str, city: str, page_size: int = 20) -> list[Lead]:
         query = f"{category} in {city}"
         headers = {
             "Content-Type": "application/json",
             "X-Goog-Api-Key": self.api_key,
-            "X-Goog-FieldMask": FIELD_MASK,
+            "X-Goog-FieldMask": SEARCH_FIELD_MASK,
         }
         body = {"textQuery": query, "pageSize": page_size}
 
@@ -64,4 +86,48 @@ class GooglePlacesClient:
             address=place.get("formattedAddress"),
             rating=place.get("rating"),
             review_count=place.get("userRatingCount", 0),
+        )
+
+    # ---- Place Details (new in Plan 2) ----------------------------------------
+
+    def get_place_details(self, place_id: str) -> PlaceDetails:
+        url = PLACE_DETAILS_URL_TEMPLATE.format(place_id=place_id)
+        headers = {
+            "X-Goog-Api-Key": self.api_key,
+            "X-Goog-FieldMask": DETAILS_FIELD_MASK,
+        }
+        resp = requests.get(url, headers=headers, timeout=self.timeout)
+        if resp.status_code != 200:
+            raise RuntimeError(f"Place Details API error {resp.status_code}: {resp.text[:200]}")
+
+        payload = resp.json()
+        return self._to_details(place_id, payload)
+
+    @staticmethod
+    def _to_details(place_id: str, payload: dict) -> PlaceDetails:
+        hours_block = payload.get("regularOpeningHours") or {}
+        weekday = hours_block.get("weekdayDescriptions") or []
+        hours_summary = "\n".join(weekday) if weekday else None
+
+        business_types = payload.get("types") or []
+        photos_count = len(payload.get("photos") or [])
+
+        reviews_raw = payload.get("reviews") or []
+        reviews = [
+            {
+                "author": (r.get("authorAttribution") or {}).get("displayName"),
+                "rating": r.get("rating"),
+                "text": (r.get("text") or {}).get("text", ""),
+                "relative_time": r.get("relativePublishTimeDescription"),
+            }
+            for r in reviews_raw
+            if (r.get("text") or {}).get("text")  # skip rating-only reviews with no text
+        ]
+
+        return PlaceDetails(
+            place_id=place_id,
+            hours_summary=hours_summary,
+            business_types=business_types,
+            photos_count=photos_count,
+            reviews=reviews,
         )

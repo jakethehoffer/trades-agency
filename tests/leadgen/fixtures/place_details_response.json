@@ -1,0 +1,37 @@
+{
+  "id": "ChIJ_aaa111",
+  "displayName": {"text": "Acme HVAC Services"},
+  "regularOpeningHours": {
+    "weekdayDescriptions": [
+      "Monday: 8:00 AM – 6:00 PM",
+      "Tuesday: 8:00 AM – 6:00 PM",
+      "Wednesday: 8:00 AM – 6:00 PM",
+      "Thursday: 8:00 AM – 6:00 PM",
+      "Friday: 8:00 AM – 6:00 PM",
+      "Saturday: 9:00 AM – 4:00 PM",
+      "Sunday: Closed"
+    ]
+  },
+  "types": ["hvac_contractor", "plumber", "point_of_interest", "establishment"],
+  "photos": [
+    {"name": "places/ChIJ_aaa111/photos/p1"},
+    {"name": "places/ChIJ_aaa111/photos/p2"},
+    {"name": "places/ChIJ_aaa111/photos/p3"}
+  ],
+  "reviews": [
+    {
+      "name": "places/ChIJ_aaa111/reviews/r1",
+      "rating": 5,
+      "text": {"text": "Excellent service, came in the evening when our furnace died."},
+      "authorAttribution": {"displayName": "Jane D."},
+      "relativePublishTimeDescription": "2 weeks ago"
+    },
+    {
+      "name": "places/ChIJ_aaa111/reviews/r2",
+      "rating": 4,
+      "text": {"text": "Quick response, fair price. Will use again."},
+      "authorAttribution": {"displayName": "Mike R."},
+      "relativePublishTimeDescription": "1 month ago"
+    }
+  ]
+}
