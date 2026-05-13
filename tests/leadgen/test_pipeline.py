@@ -365,7 +365,7 @@ def test_export_scored_csv_writes_29_columns_sorted_by_score(tmp_db_path: Path, 
     # 21 + 9 = 30 (canonical_lead_id, lane, score, lane1_score, lane3_score,
     # qualified, after_hours_mentions, voicemail_mentions, emergency_mentions).
     # The 29 figure is an off-by-one in the spec narrative; we follow the list.
-    assert len(rows[0]) == 30
+    assert len(rows[0]) == 31
     # Highest score first
     assert rows[0]["place_id"] == "high"
     assert rows[1]["place_id"] == "low"
@@ -393,4 +393,88 @@ def test_export_scored_csv_qualified_only_filters(tmp_db_path: Path, tmp_path: P
     rows = list(_csv.DictReader(out.open(encoding="utf-8")))
     assert len(rows) == 1
     assert rows[0]["place_id"] == "a"
+    store.close()
+
+
+def test_scan_populates_lead_categories_junction(tmp_db_path: Path):
+    """Phase 1: every (place_id, category) search match goes into the junction."""
+    google = MagicMock()
+    google.search.return_value = [_detailed_lead("g1"), _detailed_lead("g2")]
+    yelp = MagicMock()
+    yelp.search.return_value = []
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = MagicMock()
+
+    pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=False)
+
+    assert store.get_categories("g1") == ["HVAC contractor"]
+    assert store.get_categories("g2") == ["HVAC contractor"]
+    store.close()
+
+
+def test_scan_junction_idempotent_on_rerun(tmp_db_path: Path):
+    """Re-running scan does NOT duplicate (place_id, category) rows."""
+    google = MagicMock()
+    google.search.return_value = [_detailed_lead("g1")]
+    yelp = MagicMock()
+    yelp.search.return_value = []
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = MagicMock()
+
+    pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=False)
+    pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=False)
+
+    assert store.get_categories("g1") == ["HVAC contractor"]
+    store.close()
+
+
+def test_scan_inserts_multiple_categories_per_place_id(tmp_db_path: Path):
+    """A lead that appears under multiple category searches accumulates entries."""
+    google = MagicMock()
+    yelp = MagicMock()
+    # Same lead returned by both HVAC and Plumber searches
+    yelp.search.side_effect = lambda category, city: [_yelp_lead("y1")]
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = MagicMock()
+    google.search.return_value = []  # Google empty for clarity
+
+    pipeline.scan(categories=["HVAC contractor", "Plumber"], city="Toronto", enrich=False)
+
+    cats = store.get_categories("y1")
+    assert cats == ["HVAC contractor", "Plumber"]
+    # leads.category should be first-seen (HVAC contractor)
+    rows = list(store.all())
+    assert rows[0].category == "HVAC contractor"
+    store.close()
+
+
+def test_export_scored_csv_includes_all_categories_json_column(tmp_db_path: Path, tmp_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_detailed_lead("g1"))
+    store.upsert_lead_category("g1", "HVAC contractor")
+    store.upsert_lead_category("g1", "Plumber")
+    store.upsert_score("g1", lane1_score=80, lane3_score=20, lane="lane1", qualified=True, score=80)
+
+    pipeline = LeadPipeline(client=MagicMock(), store=store)
+    out = tmp_path / "scored.csv"
+    pipeline.export_scored_csv(out)
+
+    import csv as _csv, json as _json
+    rows = list(_csv.DictReader(out.open(encoding="utf-8")))
+    assert "all_categories_json" in rows[0]
+    cats = _json.loads(rows[0]["all_categories_json"])
+    assert cats == ["HVAC contractor", "Plumber"]
     store.close()

@@ -50,6 +50,7 @@ CSV_COLUMNS = [
     "place_id",
     "name",
     "category",
+    "all_categories_json",
     "city",
     "phone",
     "website",
@@ -70,7 +71,7 @@ CSV_COLUMNS = [
     "top_review_text",
 ]
 
-# Plan 3 adds these 9 columns to the CSV. export_scored_csv writes all 30.
+# Plan 3 adds these 9 columns. export_scored_csv writes all 31.
 SCORED_CSV_COLUMNS = CSV_COLUMNS + [
     "canonical_lead_id",
     "lane",
@@ -117,6 +118,7 @@ class LeadPipeline:
                 google_leads = self.client.search(category=cat, city=city)
                 for lead in google_leads:
                     self.store.upsert(lead)
+                    self.store.upsert_lead_category(lead.place_id, cat)
                 total_fetched += len(google_leads)
                 log.info("Google %s: %d leads", cat, len(google_leads))
             except Exception as exc:
@@ -128,6 +130,7 @@ class LeadPipeline:
                     yelp_leads = self._yelp.search(category=cat, city=city)
                     for lead in yelp_leads:
                         self.store.upsert(lead)
+                        self.store.upsert_lead_category(lead.place_id, cat)
                     total_fetched += len(yelp_leads)
                     log.info("Yelp %s: %d leads", cat, len(yelp_leads))
                 except Exception as exc:
@@ -331,14 +334,16 @@ class LeadPipeline:
                 n += 1
         return n
 
-    @staticmethod
-    def _row_base(lead: Lead, enr: dict, reviews: list[dict], top_review: str) -> dict:
-        """Build the 21-column Plan 2 row dict. Used by both export_csv variants."""
+    def _row_base(self, lead: Lead, enr: dict, reviews: list[dict], top_review: str) -> dict:
+        """Build the 22-column Plan 2/3 row dict (includes Plan 4 all_categories_json).
+        Used by both export_csv variants."""
         import json as _json
+        cats = self.store.get_categories(lead.place_id)
         return {
             "place_id": lead.place_id,
             "name": lead.name,
             "category": lead.category,
+            "all_categories_json": _json.dumps(cats),
             "city": lead.city,
             "phone": lead.phone or "",
             "website": lead.website or "",
