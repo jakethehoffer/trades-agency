@@ -8,6 +8,7 @@ from typing import Protocol
 
 from .database import LeadStore
 from .enrichment.website_scraper import ScrapeResult, WebsiteScraper
+from .enrichment.yelp_profile import fetch_yelp_profile, extract_business_website
 from .models import Lead
 from .scoring.dedupe import assign_canonicals
 from .scoring.review_keywords import aggregate_signals
@@ -104,6 +105,7 @@ class LeadPipeline:
         *,
         enrich: bool = True,
         use_yelp: bool = True,
+        follow_yelp_profiles: bool = True,
     ) -> ScanResult:
         if self._yelp is None and use_yelp:
             self._yelp = YelpClient()
@@ -189,6 +191,40 @@ class LeadPipeline:
                     website_title=result.website_title,
                 )
                 scraped += 1
+
+            # Phase 4: Yelp profile follow + business-website scrape
+            if follow_yelp_profiles:
+                for lead in list(self.store.all()):
+                    if lead.source != _LS.YELP:
+                        continue
+                    if not lead.website:
+                        continue
+                    # Idempotency: skip if already enriched (per spec).
+                    if self.store.get_enrichment(lead.place_id) is not None:
+                        continue
+                    try:
+                        html = fetch_yelp_profile(lead.website)
+                    except Exception as exc:
+                        log.warning("Yelp profile %s failed: %s", lead.website, exc)
+                        continue
+                    real_url = extract_business_website(html)
+                    if not real_url:
+                        continue
+                    try:
+                        result: ScrapeResult = self._scraper.scrape(real_url)
+                    except Exception as exc:
+                        log.warning("Yelp profile scrape %s failed: %s", real_url, exc)
+                        continue
+                    self.store.upsert_enrichment(
+                        lead.place_id,
+                        jobber_detected=result.jobber_detected,
+                        servicetitan_detected=result.servicetitan_detected,
+                        housecallpro_detected=result.housecallpro_detected,
+                        online_booking_detected=result.online_booking_detected,
+                        website_status_code=result.website_status_code,
+                        website_title=result.website_title,
+                    )
+                    scraped += 1
 
         return ScanResult(
             total_fetched=total_fetched,

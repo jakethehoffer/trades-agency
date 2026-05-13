@@ -1,6 +1,6 @@
 import csv
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -88,13 +88,14 @@ def _detailed_lead(place_id="g1", website="https://example.com/"):
     )
 
 
-def _yelp_lead(place_id="y1"):
+def _yelp_lead(place_id="y1", website="https://www.yelp.com/biz/solo-yelp-op-toronto"):
     return Lead(
         place_id=place_id,
         name="Solo Yelp Op",
         category="HVAC contractor",
         city="Toronto",
         source=LeadSource.YELP,
+        website=website,
     )
 
 
@@ -477,4 +478,120 @@ def test_export_scored_csv_includes_all_categories_json_column(tmp_db_path: Path
     assert "all_categories_json" in rows[0]
     cats = _json.loads(rows[0]["all_categories_json"])
     assert cats == ["HVAC contractor", "Plumber"]
+    store.close()
+
+
+def test_scan_phase4_yelp_profile_follow_happy_path(tmp_db_path: Path):
+    """A Yelp lead with a website (Yelp profile URL) gets its profile followed,
+    real website extracted, and scraper run on the real website."""
+    google = MagicMock()
+    google.search.return_value = []
+    yelp = MagicMock()
+    yelp.search.return_value = [_yelp_lead("y1")]
+    scraper = MagicMock()
+    scraper.scrape.return_value = ScrapeResult(
+        url="https://acmehvac.example/", jobber_detected=True,
+        servicetitan_detected=False, housecallpro_detected=False,
+        online_booking_detected=False, website_status_code=200,
+        website_title="Acme HVAC",
+    )
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = scraper
+
+    with patch(
+        "trades_agency.leadgen.pipeline.fetch_yelp_profile",
+        return_value="<html><a href='https://acmehvac.example/'>site</a></html>",
+    ):
+        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+
+    # Yelp lead enrichment is populated
+    enr = store.get_enrichment("y1")
+    assert enr is not None
+    assert enr["jobber_detected"] is True
+    scraper.scrape.assert_called_with("https://acmehvac.example/")
+    store.close()
+
+
+def test_scan_phase4_skips_failed_profile_fetch(tmp_db_path: Path):
+    google = MagicMock()
+    google.search.return_value = []
+    yelp = MagicMock()
+    yelp.search.return_value = [_yelp_lead("y1")]
+    scraper = MagicMock()
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = scraper
+
+    with patch(
+        "trades_agency.leadgen.pipeline.fetch_yelp_profile",
+        side_effect=RuntimeError("Yelp profile error 403: ..."),
+    ):
+        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+
+    # No enrichment row written for this Yelp lead
+    assert store.get_enrichment("y1") is None
+    scraper.scrape.assert_not_called()
+    store.close()
+
+
+def test_scan_phase4_skips_yelp_lead_without_business_website(tmp_db_path: Path):
+    """If the Yelp profile has no external website link, no scrape happens."""
+    google = MagicMock()
+    google.search.return_value = []
+    yelp = MagicMock()
+    yelp.search.return_value = [_yelp_lead("y1")]
+    scraper = MagicMock()
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = scraper
+
+    with patch(
+        "trades_agency.leadgen.pipeline.fetch_yelp_profile",
+        return_value="<html><body>No external link here</body></html>",
+    ):
+        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+
+    assert store.get_enrichment("y1") is None
+    scraper.scrape.assert_not_called()
+    store.close()
+
+
+def test_scan_phase4_idempotent_on_existing_enrichment(tmp_db_path: Path):
+    """If a Yelp lead already has lead_enrichments row, skip Phase 4 (no re-fetch)."""
+    google = MagicMock()
+    google.search.return_value = []
+    yelp = MagicMock()
+    yelp.search.return_value = [_yelp_lead("y1")]
+    scraper = MagicMock()
+
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Pre-populate enrichment so Phase 4 should skip
+    store.upsert(_yelp_lead("y1"))
+    store.upsert_enrichment(
+        "y1", jobber_detected=False, servicetitan_detected=False,
+        housecallpro_detected=False, online_booking_detected=False,
+        website_status_code=200, website_title="prior",
+    )
+
+    pipeline = LeadPipeline(client=google, store=store)
+    pipeline._yelp = yelp
+    pipeline._scraper = scraper
+
+    fetch_mock = MagicMock()
+    with patch("trades_agency.leadgen.pipeline.fetch_yelp_profile", fetch_mock):
+        pipeline.scan(categories=["HVAC contractor"], city="Toronto", enrich=True)
+
+    fetch_mock.assert_not_called()
+    scraper.scrape.assert_not_called()
     store.close()
