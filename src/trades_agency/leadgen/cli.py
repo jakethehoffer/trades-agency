@@ -4,9 +4,20 @@ import csv as _csv_mod  # avoid shadowing the --csv option name
 import json as _json
 import logging
 import os
+import sys
 from pathlib import Path
 
 import click
+
+# Windows consoles default to cp1252, which can't encode chars that show up in
+# Google Places data (e.g.   narrow no-break space in formatted hours).
+# Reconfiguring once at import keeps print() in the dry-run path Unicode-safe.
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
 
 from .categories import ICP_CATEGORIES
 from .database import LeadStore
