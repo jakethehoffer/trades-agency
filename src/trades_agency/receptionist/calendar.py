@@ -64,6 +64,16 @@ class InMemoryCalendar:
         *,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
+        """Initialize the calendar.
+
+        Args:
+            tz: Timezone for time math. Defaults to America/Toronto.
+            now_fn: Optional callable returning a tz-aware datetime.
+                When set, `now()` calls this instead of reading the wall
+                clock. Useful for fixed-time demos. The returned datetime
+                MUST be tz-aware — downstream slot/booking logic checks
+                `tzinfo` and silently mishandles naive datetimes.
+        """
         self._tz = tz if tz is not None else ZoneInfo("America/Toronto")
         self._bookings: list[Booking] = []
         self._now_fn = now_fn
