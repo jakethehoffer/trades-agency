@@ -12,6 +12,7 @@ dependencies = [
     "lxml>=5.0",
     "rapidfuzz>=3.5",
     "anthropic>=0.40",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
