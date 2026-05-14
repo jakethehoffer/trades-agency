@@ -117,6 +117,8 @@ def test_session_happy_path_books_and_ends(sample_profile_dict):
     assert result.bookings[0].caller_name == "Jane Doe"
     assert result.end_summary == "Booked furnace diagnostic for Jane Doe"
     assert any("Riley" in line for line in output_fn.lines)
+    # Sanity-check turn counter (6 API calls from greeting through end_call)
+    assert result.turn_count == 6
 
 
 def test_session_after_hours_takes_message(sample_profile_dict):
@@ -275,3 +277,7 @@ def test_session_uses_cache_control_on_system_prompt(sample_profile_dict):
     first_call_kwargs = client.messages.create.call_args_list[0].kwargs
     system_block = first_call_kwargs["system"][0]
     assert system_block.get("cache_control") == {"type": "ephemeral"}
+    # The session always opens with a sentinel user message so Claude
+    # speaks first. Lock the sentinel value so refactors don't break it silently.
+    first_call_messages = first_call_kwargs["messages"]
+    assert first_call_messages[0] == {"role": "user", "content": "<call connected>"}

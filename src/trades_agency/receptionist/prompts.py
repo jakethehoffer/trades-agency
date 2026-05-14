@@ -41,7 +41,7 @@ def _format_hours(value: str | None) -> str:
 def _format_services(profile: BusinessProfile) -> str:
     lines = []
     for s in profile.services:
-        price = f"${s.base_price_cad} CAD" if s.base_price_cad > 0 else "Free consultation"
+        price = f"${s.base_price_cad}" if s.base_price_cad > 0 else "Free consultation"
         lines.append(f"- {s.name}: {price}, ~{s.duration_min} min")
     return "\n".join(lines)
 

@@ -47,6 +47,9 @@ class SessionResult:
 def _serialize_assistant_content(content_blocks: list) -> list[dict]:
     """Convert SDK response blocks to API-shaped dicts for the next request."""
     out: list[dict] = []
+    # Only text + tool_use blocks are forwarded; thinking and any other
+    # block types are intentionally dropped - we do not need them in
+    # history, and passing unknown block types back to the API would 400.
     for block in content_blocks:
         if block.type == "text":
             out.append({"type": "text", "text": block.text})
