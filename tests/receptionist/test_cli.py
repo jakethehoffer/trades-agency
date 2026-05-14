@@ -90,3 +90,44 @@ def test_call_cmd_prints_booking_summary(tmp_profile_dir: Path):
     assert result.exit_code == 0, result.output
     assert "Bookings: 1" in result.output
     assert "Jane Doe" in result.output
+
+
+def test_call_cmd_demo_time_plumbed_to_calendar(tmp_profile_dir):
+    """When --demo-time is provided, an InMemoryCalendar with that fixed
+    now_fn must be passed to run_call_session."""
+    runner = CliRunner()
+    captured_calendar: list = []
+
+    def fake_session(profile, *, calendar=None, **kwargs):
+        captured_calendar.append(calendar)
+        return SessionResult(
+            bookings=[], messages_taken=[], end_summary="ok",
+            turn_count=0, error=None,
+        )
+
+    with patch("trades_agency.receptionist.cli.run_call_session", fake_session):
+        result = runner.invoke(receptionist_cli, [
+            "call", "sample", "--profile-dir", str(tmp_profile_dir),
+            "--demo-time", "2026-05-13T10:00",
+        ])
+
+    assert result.exit_code == 0, result.output
+    assert len(captured_calendar) == 1
+    assert captured_calendar[0] is not None
+    expected = datetime(2026, 5, 13, 10, 0, tzinfo=ZoneInfo("America/Toronto"))
+    assert captured_calendar[0].now() == expected
+
+
+def test_call_cmd_exits_1_on_session_error(tmp_profile_dir):
+    """When run_call_session returns result.error, the CLI exits 1 after
+    printing the summary."""
+    runner = CliRunner()
+    with patch("trades_agency.receptionist.cli.run_call_session") as MockRun:
+        MockRun.return_value = SessionResult(
+            bookings=[], messages_taken=[], end_summary=None,
+            turn_count=2, error="Service unavailable",
+        )
+        result = runner.invoke(receptionist_cli, [
+            "call", "sample", "--profile-dir", str(tmp_profile_dir),
+        ])
+    assert result.exit_code == 1
