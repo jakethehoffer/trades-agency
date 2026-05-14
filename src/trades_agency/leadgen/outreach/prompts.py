@@ -21,7 +21,7 @@ Goal of the SMS: book a 15-minute discovery call this week.
 
 Constraints:
 - Plain text, no emoji, no markdown, no buzzwords ("solutions", "synergy", "scale", "revolutionary")
-- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Going over 160 is a failure.
+- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Drafts over 160 will be DISCARDED — aim for 150 to leave margin. Count chars as you write.
 - Mention "Toronto" once
 - Include "Reply STOP to opt out" at the end (CASL hint)
 - Use exactly one specific personalization point from the data the user provides (the review count, the specific category, or a platform signal if present)
@@ -47,7 +47,7 @@ Goal of the SMS: book a 15-minute discovery call this week.
 
 Constraints:
 - Plain text, no emoji, no markdown, no buzzwords ("solutions", "synergy", "scale", "revolutionary")
-- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Going over 160 is a failure.
+- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Drafts over 160 will be DISCARDED — aim for 150 to leave margin. Count chars as you write.
 - Mention "Toronto" once
 - Include "Reply STOP to opt out" at the end (CASL hint)
 - Use exactly one specific personalization point from the data the user provides (the specific trade category, the rating, or the neighborhood)
