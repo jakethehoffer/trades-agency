@@ -15,9 +15,6 @@ def outreach_cli() -> None:
     """Manual-first outreach: send drafts, log replies, track opt-outs."""
 
 
-# Commands registered below in subsequent steps.
-
-
 @outreach_cli.command("next")
 @click.option("--db", "db_path", default=DEFAULT_DB,
               type=click.Path(path_type=Path), show_default=True)
