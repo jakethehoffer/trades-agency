@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from trades_agency.leadgen.database import LeadStore
@@ -63,9 +64,6 @@ def test_all_returns_lead_instances(tmp_db_path: Path):
     assert isinstance(rows[0], Lead)
     assert rows[0].rating == 4.5
     store.close()
-
-
-import json
 
 
 def test_lead_with_enrichment_round_trips(tmp_db_path: Path):
@@ -821,6 +819,21 @@ def test_outreach_stats_counts_correctly(tmp_db_path: Path):
     assert stats["optouts_total"] == 0
     # reply_rate = replies_total / sent_total = 1/2 = 0.5
     assert stats["reply_rate"] == 0.5
+    store.close()
+
+
+def test_outreach_stats_counts_send_without_score(tmp_db_path: Path):
+    """A send to a lead with no score row must still count toward sent_total."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    # No upsert_score call — this lead has no score row
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="x")
+    stats = store.outreach_stats()
+    assert stats["sent_total"] == 1
+    # sent_lane1 and sent_lane3 are both 0 because the lane is unknown
+    assert stats["sent_lane1"] == 0
+    assert stats["sent_lane3"] == 0
     store.close()
 
 

@@ -759,20 +759,27 @@ class LeadStore:
             "SELECT COUNT(*) AS n FROM lead_outreach_drafts"
         ).fetchone()["n"]
 
-        sent_rows = self._conn.execute(
-            "SELECT s.lane AS lane, COUNT(*) AS n "
-            "FROM lead_outreach_sends sends "
-            "JOIN lead_scores s ON s.place_id = sends.place_id "
-            "GROUP BY s.lane"
-        ).fetchall()
+        # sent_total comes from the authoritative sends table so that sends to
+        # leads without a score row (e.g. manual mark-sent before scoring) still
+        # count. The lane breakdown uses a LEFT JOIN so unmatched sends do not
+        # silently disappear; they simply do not contribute to sent_lane1 /
+        # sent_lane3, and sent_lane1 + sent_lane3 may be less than sent_total.
+        sent_total = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM lead_outreach_sends"
+        ).fetchone()["n"]
+
         sent_lane1 = 0
         sent_lane3 = 0
-        for row in sent_rows:
+        for row in self._conn.execute(
+            "SELECT s.lane AS lane, COUNT(*) AS n "
+            "FROM lead_outreach_sends sends "
+            "LEFT JOIN lead_scores s ON s.place_id = sends.place_id "
+            "GROUP BY s.lane"
+        ).fetchall():
             if row["lane"] == "lane1":
                 sent_lane1 = row["n"]
             elif row["lane"] == "lane3":
                 sent_lane3 = row["n"]
-        sent_total = sent_lane1 + sent_lane3
 
         # Replies by outcome
         reply_counts = {
