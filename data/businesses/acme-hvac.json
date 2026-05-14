@@ -1,0 +1,18 @@
+{
+  "id": "acme-hvac",
+  "name": "Acme HVAC",
+  "city": "Toronto",
+  "phone": "+14165550100",
+  "services": [
+    {"name": "Furnace diagnostic", "base_price_cad": 180, "duration_min": 60},
+    {"name": "AC service", "base_price_cad": 150, "duration_min": 60},
+    {"name": "Furnace install consult", "base_price_cad": 0, "duration_min": 30}
+  ],
+  "hours_weekday": "08:00-18:00",
+  "hours_saturday": "09:00-15:00",
+  "hours_sunday": null,
+  "emergency_24_7": true,
+  "service_area": ["Toronto", "North York", "Etobicoke", "Scarborough", "East York"],
+  "escalation_phone": "+14165550101",
+  "persona_notes": "Acme has been serving GTA homes since 1978. Family-owned. Mention this if asked about experience."
+}

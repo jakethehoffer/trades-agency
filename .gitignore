@@ -11,7 +11,12 @@ venv/
 .env.local
 
 # Data (lead DB and exports never go to git)
-data/
+# Ignore everything under data/ except checked-in reference configs
+# (e.g. data/businesses/*.json for the receptionist).
+data/*
+!data/businesses/
+data/businesses/*
+!data/businesses/*.json
 
 # Editors
 .vscode/
