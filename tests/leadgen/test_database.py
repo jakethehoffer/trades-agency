@@ -772,3 +772,67 @@ def test_iter_pending_drafts_returns_lead_draft_score(tmp_db_path: Path):
     assert score["lane"] == "lane1"
     assert score["score"] == 85
     store.close()
+
+
+def test_outreach_stats_empty_db_returns_zeros(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    stats = store.outreach_stats()
+    assert stats == {
+        "drafts_available": 0,
+        "sent_total": 0,
+        "sent_lane1": 0,
+        "sent_lane3": 0,
+        "replies_total": 0,
+        "replies_by_outcome": {
+            "interested": 0,
+            "not_interested": 0,
+            "opted_out": 0,
+            "unclear": 0,
+        },
+        "optouts_total": 0,
+        "reply_rate": 0.0,
+    }
+    store.close()
+
+
+def test_outreach_stats_counts_correctly(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Two lane1 + one lane3 lead, all with drafts; send to 2 of them; 1 reply
+    for pid, lane in [("a", "lane1"), ("b", "lane1"), ("c", "lane3")]:
+        store.upsert(_lead(pid, name=pid))
+        store.upsert_score(pid, lane1_score=(80 if lane=="lane1" else 0),
+                           lane3_score=(80 if lane=="lane3" else 0),
+                           lane=lane, qualified=True, score=80)
+        store.upsert_outreach_draft(pid, lane=lane, sms_body="x", model_id="m")
+    store.mark_sent("a", sent_via="manual_sms", sms_body_used="x")
+    store.mark_sent("c", sent_via="manual_sms", sms_body_used="x")
+    store.log_reply("a", outcome="interested")
+
+    stats = store.outreach_stats()
+    assert stats["drafts_available"] == 3
+    assert stats["sent_total"] == 2
+    assert stats["sent_lane1"] == 1
+    assert stats["sent_lane3"] == 1
+    assert stats["replies_total"] == 1
+    assert stats["replies_by_outcome"]["interested"] == 1
+    assert stats["replies_by_outcome"]["not_interested"] == 0
+    assert stats["optouts_total"] == 0
+    # reply_rate = replies_total / sent_total = 1/2 = 0.5
+    assert stats["reply_rate"] == 0.5
+    store.close()
+
+
+def test_outreach_stats_reply_rate_zero_when_no_sends(tmp_db_path: Path):
+    """No division by zero when sent_total is 0."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.upsert_score("p1", lane1_score=80, lane3_score=0,
+                       lane="lane1", qualified=True, score=80)
+    store.upsert_outreach_draft("p1", lane="lane1", sms_body="x", model_id="m")
+    stats = store.outreach_stats()
+    assert stats["sent_total"] == 0
+    assert stats["reply_rate"] == 0.0
+    store.close()

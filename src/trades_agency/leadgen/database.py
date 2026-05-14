@@ -750,3 +750,57 @@ class LeadStore:
                 "scored_at":   row["score_scored_at"],
             }
             yield lead, draft, score
+
+    def outreach_stats(self) -> dict:
+        """Aggregate counts for the outreach dashboard."""
+        assert self._conn is not None, "open() first"
+
+        drafts_available = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM lead_outreach_drafts"
+        ).fetchone()["n"]
+
+        sent_rows = self._conn.execute(
+            "SELECT s.lane AS lane, COUNT(*) AS n "
+            "FROM lead_outreach_sends sends "
+            "JOIN lead_scores s ON s.place_id = sends.place_id "
+            "GROUP BY s.lane"
+        ).fetchall()
+        sent_lane1 = 0
+        sent_lane3 = 0
+        for row in sent_rows:
+            if row["lane"] == "lane1":
+                sent_lane1 = row["n"]
+            elif row["lane"] == "lane3":
+                sent_lane3 = row["n"]
+        sent_total = sent_lane1 + sent_lane3
+
+        # Replies by outcome
+        reply_counts = {
+            "interested": 0,
+            "not_interested": 0,
+            "opted_out": 0,
+            "unclear": 0,
+        }
+        for row in self._conn.execute(
+            "SELECT outcome, COUNT(*) AS n FROM lead_outreach_replies GROUP BY outcome"
+        ).fetchall():
+            if row["outcome"] in reply_counts:
+                reply_counts[row["outcome"]] = row["n"]
+        replies_total = sum(reply_counts.values())
+
+        optouts_total = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM lead_optouts"
+        ).fetchone()["n"]
+
+        reply_rate = (replies_total / sent_total) if sent_total > 0 else 0.0
+
+        return {
+            "drafts_available":     drafts_available,
+            "sent_total":           sent_total,
+            "sent_lane1":           sent_lane1,
+            "sent_lane3":           sent_lane3,
+            "replies_total":        replies_total,
+            "replies_by_outcome":   reply_counts,
+            "optouts_total":        optouts_total,
+            "reply_rate":           reply_rate,
+        }
