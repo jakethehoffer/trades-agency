@@ -586,3 +586,67 @@ def test_get_send_returns_none_when_missing(tmp_db_path: Path):
     store.open()
     assert store.get_send("nope") is None
     store.close()
+
+
+def test_log_reply_appends_row(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    new_id = store.log_reply(
+        "p1", outcome="interested", body="call me", notes="warm lead",
+    )
+    assert isinstance(new_id, int) and new_id > 0
+    replies = store.get_replies("p1")
+    assert len(replies) == 1
+    assert replies[0]["outcome"] == "interested"
+    assert replies[0]["body"] == "call me"
+    assert replies[0]["notes"] == "warm lead"
+    assert replies[0]["received_at"]
+    store.close()
+
+
+def test_log_reply_multiple_replies_per_lead(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.log_reply("p1", outcome="unclear", body="what?")
+    store.log_reply("p1", outcome="interested", body="ok yes")
+    replies = store.get_replies("p1")
+    assert len(replies) == 2
+    assert [r["outcome"] for r in replies] == ["unclear", "interested"]
+    store.close()
+
+
+def test_log_reply_with_opted_out_outcome_writes_optout(tmp_db_path: Path):
+    """outcome='opted_out' must also UPSERT lead_optouts with source='log_reply'."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.log_reply("p1", outcome="opted_out", body="STOP")
+    conn = store._conn
+    row = conn.execute(
+        "SELECT place_id, source FROM lead_optouts WHERE place_id = ?", ("p1",)
+    ).fetchone()
+    assert row is not None
+    assert row["source"] == "log_reply"
+    store.close()
+
+
+def test_log_reply_non_opt_out_does_not_write_optout(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.log_reply("p1", outcome="interested", body="yes")
+    conn = store._conn
+    row = conn.execute(
+        "SELECT 1 FROM lead_optouts WHERE place_id = ?", ("p1",)
+    ).fetchone()
+    assert row is None
+    store.close()
+
+
+def test_get_replies_empty_list_when_none(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    assert store.get_replies("nope") == []
+    store.close()

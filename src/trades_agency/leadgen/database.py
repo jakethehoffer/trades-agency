@@ -623,3 +623,40 @@ class LeadStore:
             "sms_body_used": row["sms_body_used"],
             "sender_note": row["sender_note"],
         }
+
+    def log_reply(
+        self,
+        place_id: str,
+        *,
+        outcome: str,
+        body: str | None = None,
+        notes: str | None = None,
+    ) -> int:
+        """Append a reply. If outcome='opted_out', also UPSERTs lead_optouts
+        with source='log_reply'. Returns the new reply id."""
+        assert self._conn is not None, "open() first"
+        now = datetime.now(tz=timezone.utc).isoformat()
+        cur = self._conn.execute(OUTREACH_REPLIES_INSERT, {
+            "place_id": place_id,
+            "received_at": now,
+            "outcome": outcome,
+            "body": body,
+            "notes": notes,
+        })
+        if outcome == "opted_out":
+            self._conn.execute(OUTREACH_OPTOUTS_UPSERT, {
+                "place_id": place_id,
+                "opted_out_at": now,
+                "source": "log_reply",
+            })
+        self._conn.commit()
+        return cur.lastrowid
+
+    def get_replies(self, place_id: str) -> list[dict]:
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT id, place_id, received_at, outcome, body, notes "
+            "FROM lead_outreach_replies WHERE place_id = ? ORDER BY id ASC",
+            (place_id,),
+        )
+        return [dict(r) for r in cur.fetchall()]
