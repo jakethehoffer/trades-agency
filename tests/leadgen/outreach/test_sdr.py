@@ -180,3 +180,76 @@ def test_generate_sms_draft_propagates_api_errors():
             score_row={"lane": "lane1", "score": 85},
             client=client,
         )
+
+
+import logging
+
+
+def test_generate_sms_draft_warns_when_body_exceeds_160(caplog):
+    """A body >160 chars must log a WARNING at the leadgen logger; the body
+    is returned unchanged (subject only to the existing 320-char truncate)."""
+    lead = _lead()
+    over_budget = "Hi " + ("x" * 197) + " Reply STOP"  # 211 chars
+    assert len(over_budget) > 160
+    client = MagicMock()
+    client.messages.create.return_value = _mock_anthropic_response(over_budget)
+
+    with caplog.at_level(logging.WARNING, logger="leadgen"):
+        result = generate_sms_draft(
+            lead, enrichment=None,
+            score_row={"lane": "lane1", "score": 85},
+            client=client,
+        )
+
+    assert result == over_budget  # NOT truncated to 160
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1, (
+        f"expected 1 warning, got {len(warnings)}: "
+        f"{[r.getMessage() for r in caplog.records]}"
+    )
+    msg = warnings[0].getMessage()
+    assert "exceeds 160-char target" in msg
+    assert "211" in msg  # the char count
+    assert lead.place_id in msg
+    assert "lane1" in msg
+
+
+def test_generate_sms_draft_does_not_warn_under_160(caplog):
+    """A body <=160 chars must not log any warning."""
+    lead = _lead()
+    under_budget = "Hi Acme - short msg. Reply STOP to opt out."  # 43 chars
+    assert len(under_budget) <= 160
+    client = MagicMock()
+    client.messages.create.return_value = _mock_anthropic_response(under_budget)
+
+    with caplog.at_level(logging.WARNING, logger="leadgen"):
+        result = generate_sms_draft(
+            lead, enrichment=None,
+            score_row={"lane": "lane1", "score": 85},
+            client=client,
+        )
+
+    assert result == under_budget
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 0
+
+
+def test_generate_sms_draft_warns_after_truncate_for_huge_output(caplog):
+    """If the model returns 500 chars, truncate to 320 AND warn (320 > 160)."""
+    lead = _lead()
+    huge = "Z" * 500
+    client = MagicMock()
+    client.messages.create.return_value = _mock_anthropic_response(huge)
+
+    with caplog.at_level(logging.WARNING, logger="leadgen"):
+        result = generate_sms_draft(
+            lead, enrichment=None,
+            score_row={"lane": "lane1", "score": 85},
+            client=client,
+        )
+
+    assert len(result) == 320  # truncate-then-warn order
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    msg = warnings[0].getMessage()
+    assert "320" in msg  # the truncated length, not 500

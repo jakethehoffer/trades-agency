@@ -6,9 +6,11 @@ to amortize the system prompt across a batch.
 Public surface:
   - assemble_user_message(lead, enrichment, score_row) -> str
   - generate_sms_draft(lead, enrichment, score_row, *, client=None) -> str
-  - CLAUDE_MODEL, MAX_TOKENS, SMS_HARD_MAX_CHARS constants
+  - CLAUDE_MODEL, MAX_TOKENS, SMS_TARGET_MAX_CHARS, SMS_HARD_MAX_CHARS constants
 """
 from __future__ import annotations
+
+import logging
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
@@ -25,6 +27,7 @@ load_dotenv(override=True)
 
 CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 MAX_TOKENS = 200
+SMS_TARGET_MAX_CHARS = 160
 SMS_HARD_MAX_CHARS = 320
 
 
@@ -103,4 +106,9 @@ def generate_sms_draft(
     body = response.content[0].text.strip()
     if len(body) > SMS_HARD_MAX_CHARS:
         body = body[:SMS_HARD_MAX_CHARS]
+    if len(body) > SMS_TARGET_MAX_CHARS:
+        logging.getLogger("leadgen").warning(
+            "SMS draft exceeds 160-char target: %d chars for %s (lane=%s)",
+            len(body), lead.place_id, lane,
+        )
     return body
