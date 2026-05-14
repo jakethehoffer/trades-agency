@@ -533,3 +533,56 @@ def test_outreach_open_is_idempotent(tmp_db_path: Path):
     store2 = LeadStore(tmp_db_path)
     store2.open()
     store2.close()
+
+
+def test_mark_sent_inserts_new_row(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    inserted = store.mark_sent(
+        "p1", sent_via="manual_sms", sms_body_used="hello body",
+    )
+    assert inserted is True
+    row = store.get_send("p1")
+    assert row is not None
+    assert row["place_id"] == "p1"
+    assert row["sent_via"] == "manual_sms"
+    assert row["sms_body_used"] == "hello body"
+    assert row["sender_note"] is None
+    assert row["sent_at"]  # ISO-8601 string
+    store.close()
+
+
+def test_mark_sent_skips_existing_without_force(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="first")
+    inserted = store.mark_sent("p1", sent_via="imessage", sms_body_used="second")
+    assert inserted is False
+    row = store.get_send("p1")
+    assert row["sent_via"] == "manual_sms"  # unchanged
+    assert row["sms_body_used"] == "first"  # unchanged
+    store.close()
+
+
+def test_mark_sent_overwrites_with_force(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="first")
+    inserted = store.mark_sent(
+        "p1", sent_via="imessage", sms_body_used="second", force=True,
+    )
+    assert inserted is True
+    row = store.get_send("p1")
+    assert row["sent_via"] == "imessage"
+    assert row["sms_body_used"] == "second"
+    store.close()
+
+
+def test_get_send_returns_none_when_missing(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    assert store.get_send("nope") is None
+    store.close()

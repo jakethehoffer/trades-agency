@@ -575,3 +575,51 @@ class LeadStore:
             "model_id": row["model_id"],
             "generated_at": row["generated_at"],
         }
+
+    # ---- Plan 6: outreach sends/replies/optouts ----------------------------
+
+    def mark_sent(
+        self,
+        place_id: str,
+        *,
+        sent_via: str,
+        sms_body_used: str,
+        sender_note: str | None = None,
+        force: bool = False,
+    ) -> bool:
+        """Record a manual send. Returns True if a row was written, False if
+        a prior send existed and force=False (skipped, no write)."""
+        assert self._conn is not None, "open() first"
+        if not force:
+            existing = self._conn.execute(
+                "SELECT 1 FROM lead_outreach_sends WHERE place_id = ?",
+                (place_id,),
+            ).fetchone()
+            if existing is not None:
+                return False
+        self._conn.execute(OUTREACH_SENDS_UPSERT, {
+            "place_id": place_id,
+            "sent_at": datetime.now(tz=timezone.utc).isoformat(),
+            "sent_via": sent_via,
+            "sms_body_used": sms_body_used,
+            "sender_note": sender_note,
+        })
+        self._conn.commit()
+        return True
+
+    def get_send(self, place_id: str) -> dict | None:
+        assert self._conn is not None, "open() first"
+        cur = self._conn.execute(
+            "SELECT * FROM lead_outreach_sends WHERE place_id = ?",
+            (place_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "place_id": row["place_id"],
+            "sent_at": row["sent_at"],
+            "sent_via": row["sent_via"],
+            "sms_body_used": row["sms_body_used"],
+            "sender_note": row["sender_note"],
+        }
