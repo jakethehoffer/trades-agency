@@ -1,13 +1,13 @@
+from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from click.testing import CliRunner
 
 from trades_agency.receptionist.calendar import Booking
 from trades_agency.receptionist.cli import receptionist_cli
 from trades_agency.receptionist.session import SessionResult
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/Toronto")
 
@@ -131,3 +131,17 @@ def test_call_cmd_exits_1_on_session_error(tmp_profile_dir):
             "call", "sample", "--profile-dir", str(tmp_profile_dir),
         ])
     assert result.exit_code == 1
+
+
+def test_call_cmd_invalid_demo_time_exits_1(tmp_profile_dir):
+    """Malformed --demo-time must exit 1 with a clear stderr message,
+    not a traceback."""
+    runner = CliRunner()
+    result = runner.invoke(receptionist_cli, [
+        "call", "sample", "--profile-dir", str(tmp_profile_dir),
+        "--demo-time", "not-a-date",
+    ])
+    assert result.exit_code == 1
+    assert "Invalid --demo-time" in result.output
+    # No Python traceback
+    assert "Traceback" not in result.output
