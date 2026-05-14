@@ -281,3 +281,72 @@ def test_session_uses_cache_control_on_system_prompt(sample_profile_dict):
     # speaks first. Lock the sentinel value so refactors don't break it silently.
     first_call_messages = first_call_kwargs["messages"]
     assert first_call_messages[0] == {"role": "user", "content": "<call connected>"}
+
+
+def test_session_uses_injected_calendar(sample_profile_dict):
+    """The calendar= kwarg must be threaded into CallContext such that
+    the session sees the same instance the caller passed in."""
+    profile = _profile(sample_profile_dict)
+    custom_cal = InMemoryCalendar(
+        now_fn=lambda: datetime(2026, 5, 13, 10, 0, tzinfo=TZ),
+    )
+    # Pre-book on custom_cal BEFORE the session starts.
+    # If the session uses our calendar, result.bookings will include this entry.
+    custom_cal.book(
+        start=datetime(2026, 5, 13, 9, 0, tzinfo=TZ),
+        duration_min=60,
+        caller_name="Pre-existing",
+        caller_phone="+14160000000",
+        service_address="x",
+        issue_description="y",
+    )
+    client = MagicMock()
+    client.messages.create.side_effect = [
+        _response(
+            [_tool_use_block("t1", "end_call", {"summary": "done"})],
+            stop_reason="tool_use",
+        ),
+        _response([_text_block("Bye.")]),
+    ]
+    result = run_call_session(
+        profile,
+        client=client,
+        calendar=custom_cal,
+        input_fn=ScriptedInput([]),
+        output_fn=CaptureOutput(),
+    )
+    # result.bookings comes from ctx.calendar.bookings(). If ctx.calendar IS
+    # custom_cal, the pre-existing booking must appear here.
+    assert len(result.bookings) == 1
+    assert result.bookings[0].caller_name == "Pre-existing"
+
+
+def test_session_returns_error_on_anthropic_api_error(sample_profile_dict):
+    """An anthropic.APIError must produce [Error: ...] output and result.error,
+    not a raw traceback."""
+    from anthropic import APIError
+    profile = _profile(sample_profile_dict)
+
+    # APIError construction varies by SDK version. Subclass it with a
+    # no-arg __init__ to avoid coupling to the SDK's internal signature.
+    class FakeAPIError(APIError):
+        def __init__(self, msg: str):
+            Exception.__init__(self, msg)
+            self.message = msg
+        def __str__(self) -> str:
+            return self.message
+
+    client = MagicMock()
+    client.messages.create.side_effect = FakeAPIError("Service unavailable")
+    output_fn = CaptureOutput()
+    result = run_call_session(
+        profile,
+        client=client,
+        input_fn=ScriptedInput([]),
+        output_fn=output_fn,
+    )
+    assert result.error is not None
+    assert "Service unavailable" in result.error
+    assert any("[Error:" in line for line in output_fn.lines)
+    assert result.bookings == []
+    assert result.end_summary is None  # Never reached end_call

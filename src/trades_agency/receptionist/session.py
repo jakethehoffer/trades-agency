@@ -19,7 +19,7 @@ import logging
 from dataclasses import dataclass
 from typing import Callable
 
-from anthropic import Anthropic
+from anthropic import Anthropic, APIError
 from dotenv import load_dotenv
 
 from .calendar import Booking, InMemoryCalendar
@@ -33,7 +33,7 @@ load_dotenv(override=True)
 CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 MAX_TOKENS = 1024
 
-_log = logging.getLogger("receptionist")
+_log = logging.getLogger("trades_agency.receptionist")
 
 
 @dataclass
@@ -42,6 +42,7 @@ class SessionResult:
     messages_taken: list[dict]
     end_summary: str | None
     turn_count: int
+    error: str | None = None
 
 
 def _serialize_assistant_content(content_blocks: list) -> list[dict]:
@@ -74,6 +75,7 @@ def run_call_session(
     profile: BusinessProfile,
     *,
     client: Anthropic | None = None,
+    calendar: InMemoryCalendar | None = None,
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
     max_turns: int = 30,
@@ -82,9 +84,11 @@ def run_call_session(
     if client is None:
         client = Anthropic()
 
+    if calendar is None:
+        calendar = InMemoryCalendar()
     ctx = CallContext(
         profile=profile,
-        calendar=InMemoryCalendar(),
+        calendar=calendar,
         messages_taken=[],
         end_summary=None,
     )
@@ -103,6 +107,7 @@ def run_call_session(
 
     turn_count = 0
     turn_limit_hit = False
+    error_msg: str | None = None
     while True:
         # Inner loop: handle tool_use cycles until we get plain text.
         while True:
@@ -110,13 +115,19 @@ def run_call_session(
                 turn_limit_hit = True
                 break
             turn_count += 1
-            response = client.messages.create(
-                model=CLAUDE_MODEL,
-                max_tokens=MAX_TOKENS,
-                system=system_block,
-                tools=TOOL_SCHEMAS,
-                messages=list(messages),
-            )
+            try:
+                response = client.messages.create(
+                    model=CLAUDE_MODEL,
+                    max_tokens=MAX_TOKENS,
+                    system=system_block,
+                    tools=TOOL_SCHEMAS,
+                    messages=list(messages),
+                )
+            except APIError as exc:
+                _log.exception("Anthropic API error")
+                output_fn(f"[Error: {exc}]")
+                error_msg = str(exc)
+                break  # break inner loop
             # Record the assistant's full content in the conversation
             messages.append({
                 "role": "assistant",
@@ -153,6 +164,9 @@ def run_call_session(
                 _print_text_blocks(response.content, output_fn)
                 break
 
+        if error_msg is not None:
+            break
+
         if turn_limit_hit:
             output_fn("[Session ended: turn limit reached]")
             break
@@ -177,4 +191,5 @@ def run_call_session(
         messages_taken=list(ctx.messages_taken),
         end_summary=ctx.end_summary,
         turn_count=turn_count,
+        error=error_msg,
     )
