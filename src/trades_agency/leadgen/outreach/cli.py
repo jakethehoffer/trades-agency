@@ -162,3 +162,23 @@ def outreach_log_reply(
         click.echo(f"Logged reply #{reply_id} for {place_id} ({outcome}).")
     finally:
         store.close()
+
+
+@outreach_cli.command("optout")
+@click.argument("place_id")
+@click.option("--source", default="manual", show_default=True,
+              help="Where this opt-out came from (manual, sms_reply_stop, etc).")
+@click.option("--db", "db_path", default=DEFAULT_DB,
+              type=click.Path(path_type=Path), show_default=True)
+def outreach_optout(place_id: str, source: str, db_path: Path) -> None:
+    """Mark a lead opted-out. Idempotent."""
+    store = LeadStore(db_path)
+    store.open()
+    try:
+        if not _lead_exists(store, place_id):
+            click.echo(f"Unknown place_id: {place_id}", err=True)
+            raise click.exceptions.Exit(1)
+        store.mark_optout(place_id, source=source)
+        click.echo(f"Opted out: {place_id} (source={source}).")
+    finally:
+        store.close()

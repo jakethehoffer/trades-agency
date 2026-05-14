@@ -246,3 +246,47 @@ def test_log_reply_rejects_invalid_outcome(tmp_path):
     # Click's Choice option fails at parse time
     assert result.exit_code != 0
     assert "bogus" in result.output or "invalid" in result.output.lower()
+
+
+def test_optout_unknown_place_id_exits_1(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = None
+        result = runner.invoke(cli, [
+            "outreach", "optout", "nope", "--db", str(db),
+        ])
+        assert result.exit_code == 1
+
+
+def test_optout_calls_mark_optout(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        result = runner.invoke(cli, [
+            "outreach", "optout", "p1", "--db", str(db),
+        ])
+        assert result.exit_code == 0, result.output
+        store_inst.mark_optout.assert_called_once_with("p1", source="manual")
+
+
+def test_optout_with_custom_source(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        result = runner.invoke(cli, [
+            "outreach", "optout", "p1", "--source", "sms_reply_stop",
+            "--db", str(db),
+        ])
+        assert result.exit_code == 0
+        store_inst.mark_optout.assert_called_once_with(
+            "p1", source="sms_reply_stop",
+        )
