@@ -115,12 +115,15 @@ class CallContext:
 
 
 def _execute_check_availability(input_: dict, ctx: CallContext) -> str:
-    start_iso = input_.get("start_iso")
-    hours_ahead = int(input_.get("hours_ahead", 24))
-    if start_iso:
-        start = datetime.fromisoformat(start_iso)
-    else:
-        start = ctx.calendar.now()
+    try:
+        start_iso = input_.get("start_iso")
+        hours_ahead = int(input_.get("hours_ahead") or 24)
+        if start_iso:
+            start = datetime.fromisoformat(start_iso)
+        else:
+            start = ctx.calendar.now()
+    except (ValueError, TypeError) as exc:
+        return f"Availability check error: invalid input ({exc})."
     slots = ctx.calendar.check_availability(
         ctx.profile, start=start, hours_ahead=hours_ahead
     )
@@ -173,6 +176,10 @@ _DISPATCH = {
     "take_message": _execute_take_message,
     "end_call": _execute_end_call,
 }
+
+assert {t["name"] for t in TOOL_SCHEMAS} == set(_DISPATCH), (
+    "TOOL_SCHEMAS / _DISPATCH name mismatch — every schema needs an executor"
+)
 
 
 def execute_tool(name: str, tool_input: dict, ctx: CallContext) -> str:

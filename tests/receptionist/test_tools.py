@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -87,6 +87,27 @@ def test_execute_book_appointment_returns_error_on_conflict(sample_profile_dict)
         ctx,
     )
     assert "conflict" in result.lower() or "error" in result.lower()
+
+
+def test_execute_book_appointment_returns_error_on_missing_field(sample_profile_dict):
+    """If a required input field is missing, return a clean error string."""
+    ctx = _ctx(sample_profile_dict)
+    start = datetime(2026, 5, 13, 14, 0, tzinfo=TZ)
+    # Omit caller_phone (required)
+    result = execute_tool(
+        "book_appointment",
+        {
+            "start_iso": start.isoformat(),
+            "duration_min": 60,
+            "caller_name": "Jane",
+            # caller_phone missing
+            "service_address": "addr",
+            "issue_description": "x",
+        },
+        ctx,
+    )
+    assert "error" in result.lower()
+    assert len(ctx.calendar.bookings()) == 0
 
 
 def test_execute_take_message_appends_to_log(sample_profile_dict):
