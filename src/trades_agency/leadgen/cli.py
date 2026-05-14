@@ -22,6 +22,7 @@ if sys.platform == "win32":
 from .categories import ICP_CATEGORIES
 from .database import LeadStore
 from .outreach.sdr import CLAUDE_MODEL, generate_sms_draft
+from .outreach.cli import outreach_cli
 from .pipeline import LeadPipeline
 from .sources.google_places import GooglePlacesClient
 
@@ -34,6 +35,9 @@ DEFAULT_OUTREACH_CSV = Path("data/outreach-drafts.csv")
 @click.group()
 def cli() -> None:
     """Trades Agency lead-gen CLI."""
+
+
+cli.add_command(outreach_cli)
 
 
 @cli.command()
