@@ -678,3 +678,75 @@ class LeadStore:
             (place_id,),
         ).fetchone()
         return row is not None
+
+    def iter_pending_drafts(
+        self, limit: int = 1,
+    ) -> Iterator[tuple[Lead, dict, dict]]:
+        """Yield up to `limit` (lead, draft_dict, score_dict) tuples for
+        leads with a cached draft, no row in lead_outreach_sends, and no
+        row in lead_optouts. Sort: lane1 first, score DESC, name ASC."""
+        assert self._conn is not None, "open() first"
+        sql = """
+            SELECT
+                l.*,
+                d.lane         AS draft_lane,
+                d.sms_body     AS draft_sms_body,
+                d.model_id     AS draft_model_id,
+                d.generated_at AS draft_generated_at,
+                s.lane1_score  AS score_lane1,
+                s.lane3_score  AS score_lane3,
+                s.lane         AS score_lane,
+                s.qualified    AS score_qualified,
+                s.score        AS score_score,
+                s.scored_at    AS score_scored_at
+            FROM leads l
+            JOIN lead_outreach_drafts d ON d.place_id = l.place_id
+            JOIN lead_scores s          ON s.place_id = l.place_id
+            LEFT JOIN lead_outreach_sends sends ON sends.place_id = l.place_id
+            LEFT JOIN lead_optouts opt          ON opt.place_id   = l.place_id
+            WHERE sends.place_id IS NULL
+              AND opt.place_id   IS NULL
+            ORDER BY
+                CASE s.lane WHEN 'lane1' THEN 0 ELSE 1 END ASC,
+                s.score DESC,
+                l.name  ASC
+            LIMIT ?
+        """
+        cur = self._conn.execute(sql, (limit,))
+        for row in cur.fetchall():
+            bt_raw = row["business_types"]
+            business_types = json.loads(bt_raw) if bt_raw is not None else None
+            lead = Lead(
+                place_id=row["place_id"],
+                name=row["name"],
+                category=row["category"],
+                city=row["city"],
+                source=LeadSource(row["source"]),
+                phone=row["phone"],
+                website=row["website"],
+                address=row["address"],
+                rating=row["rating"],
+                review_count=row["review_count"],
+                hours_summary=row["hours_summary"],
+                business_types=business_types,
+                photos_count=row["photos_count"],
+                canonical_lead_id=row["canonical_lead_id"],
+                fetched_at=datetime.fromisoformat(row["fetched_at"]),
+            )
+            draft = {
+                "place_id":     row["place_id"],
+                "lane":         row["draft_lane"],
+                "sms_body":     row["draft_sms_body"],
+                "model_id":     row["draft_model_id"],
+                "generated_at": row["draft_generated_at"],
+            }
+            score = {
+                "place_id":    row["place_id"],
+                "lane1_score": row["score_lane1"],
+                "lane3_score": row["score_lane3"],
+                "lane":        row["score_lane"],
+                "qualified":   bool(row["score_qualified"]),
+                "score":       row["score_score"],
+                "scored_at":   row["score_scored_at"],
+            }
+            yield lead, draft, score

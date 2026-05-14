@@ -682,3 +682,93 @@ def test_is_optout_returns_false_when_missing(tmp_db_path: Path):
     store.open()
     assert store.is_optout("nope") is False
     store.close()
+
+
+def test_iter_pending_drafts_returns_eligible_leads(tmp_db_path: Path):
+    """Only leads with a draft AND no send AND no opt-out are returned."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # p1: has draft, eligible
+    store.upsert(_lead("p1", name="Acme"))
+    store.upsert_score("p1", lane1_score=80, lane3_score=0,
+                       lane="lane1", qualified=True, score=80)
+    store.upsert_outreach_draft("p1", lane="lane1", sms_body="hi", model_id="m")
+    # p2: has draft but already sent
+    store.upsert(_lead("p2", name="Beta"))
+    store.upsert_score("p2", lane1_score=80, lane3_score=0,
+                       lane="lane1", qualified=True, score=80)
+    store.upsert_outreach_draft("p2", lane="lane1", sms_body="hi", model_id="m")
+    store.mark_sent("p2", sent_via="manual_sms", sms_body_used="hi")
+    # p3: has draft but opted out
+    store.upsert(_lead("p3", name="Gamma"))
+    store.upsert_score("p3", lane1_score=80, lane3_score=0,
+                       lane="lane1", qualified=True, score=80)
+    store.upsert_outreach_draft("p3", lane="lane1", sms_body="hi", model_id="m")
+    store.mark_optout("p3")
+    # p4: no draft (should not appear)
+    store.upsert(_lead("p4"))
+
+    results = list(store.iter_pending_drafts(limit=10))
+    place_ids = [lead.place_id for lead, _, _ in results]
+    assert place_ids == ["p1"]
+    store.close()
+
+
+def test_iter_pending_drafts_sort_order_lane1_then_score_then_name(tmp_db_path: Path):
+    """Sort: lane1 before lane3, then score DESC, then name ASC."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Three lane1 leads with different scores
+    for pid, name, score in [("a", "Alpha", 90), ("b", "Bravo", 95), ("c", "Charlie", 95)]:
+        store.upsert(_lead(pid, name=name))
+        store.upsert_score(pid, lane1_score=score, lane3_score=0,
+                           lane="lane1", qualified=True, score=score)
+        store.upsert_outreach_draft(pid, lane="lane1", sms_body="x", model_id="m")
+    # Two lane3 leads
+    for pid, name, score in [("d", "Delta", 100), ("e", "Echo", 80)]:
+        store.upsert(_lead(pid, name=name))
+        store.upsert_score(pid, lane1_score=0, lane3_score=score,
+                           lane="lane3", qualified=True, score=score)
+        store.upsert_outreach_draft(pid, lane="lane3", sms_body="x", model_id="m")
+
+    results = list(store.iter_pending_drafts(limit=10))
+    place_ids = [lead.place_id for lead, _, _ in results]
+    # Expected: lane1 first (b/c at score=95 tied, name ASC: b before c, then a at 90)
+    # then lane3 (d at 100, e at 80)
+    assert place_ids == ["b", "c", "a", "d", "e"]
+    store.close()
+
+
+def test_iter_pending_drafts_respects_limit(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    for pid in ["a", "b", "c"]:
+        store.upsert(_lead(pid, name=pid))
+        store.upsert_score(pid, lane1_score=80, lane3_score=0,
+                           lane="lane1", qualified=True, score=80)
+        store.upsert_outreach_draft(pid, lane="lane1", sms_body="x", model_id="m")
+    results = list(store.iter_pending_drafts(limit=2))
+    assert len(results) == 2
+    store.close()
+
+
+def test_iter_pending_drafts_returns_lead_draft_score(tmp_db_path: Path):
+    """Each yielded tuple is (Lead, draft_dict, score_dict)."""
+    from trades_agency.leadgen.models import Lead
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1", name="Acme", phone="+14165550100"))
+    store.upsert_score("p1", lane1_score=85, lane3_score=0,
+                       lane="lane1", qualified=True, score=85)
+    store.upsert_outreach_draft("p1", lane="lane1",
+                                 sms_body="hello body", model_id="m1")
+    results = list(store.iter_pending_drafts(limit=1))
+    assert len(results) == 1
+    lead, draft, score = results[0]
+    assert isinstance(lead, Lead)
+    assert lead.place_id == "p1"
+    assert lead.phone == "+14165550100"
+    assert draft["sms_body"] == "hello body"
+    assert score["lane"] == "lane1"
+    assert score["score"] == 85
+    store.close()
