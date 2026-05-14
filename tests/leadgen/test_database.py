@@ -509,3 +509,27 @@ def test_get_outreach_draft_returns_none_when_absent(tmp_db_path: Path):
     store.upsert(_lead("p1"))
     assert store.get_outreach_draft("p1") is None
     store.close()
+
+
+def test_outreach_schema_created_on_open(tmp_db_path: Path):
+    """All three Plan 6 tables must exist after LeadStore.open()."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    conn = store._conn
+    tables = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    ).fetchall()}
+    assert "lead_outreach_sends" in tables
+    assert "lead_outreach_replies" in tables
+    assert "lead_optouts" in tables
+    store.close()
+
+
+def test_outreach_open_is_idempotent(tmp_db_path: Path):
+    """Opening twice must not raise (CREATE TABLE IF NOT EXISTS pattern)."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.close()
+    store2 = LeadStore(tmp_db_path)
+    store2.open()
+    store2.close()

@@ -196,6 +196,66 @@ ON CONFLICT(place_id) DO UPDATE SET
     generated_at = excluded.generated_at;
 """
 
+# Plan 6: outreach send/reply/optout tracking ------------------------------
+
+OUTREACH_SENDS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_outreach_sends (
+    place_id      TEXT PRIMARY KEY REFERENCES leads(place_id),
+    sent_at       TEXT NOT NULL,
+    sent_via      TEXT NOT NULL,
+    sms_body_used TEXT NOT NULL,
+    sender_note   TEXT
+);
+"""
+
+OUTREACH_SENDS_UPSERT = """
+INSERT INTO lead_outreach_sends (place_id, sent_at, sent_via, sms_body_used, sender_note)
+VALUES (:place_id, :sent_at, :sent_via, :sms_body_used, :sender_note)
+ON CONFLICT(place_id) DO UPDATE SET
+    sent_at       = excluded.sent_at,
+    sent_via      = excluded.sent_via,
+    sms_body_used = excluded.sms_body_used,
+    sender_note   = excluded.sender_note;
+"""
+
+OUTREACH_REPLIES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_outreach_replies (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    place_id    TEXT NOT NULL REFERENCES leads(place_id),
+    received_at TEXT NOT NULL,
+    outcome     TEXT NOT NULL CHECK (outcome IN
+                ('interested','not_interested','opted_out','unclear')),
+    body        TEXT,
+    notes       TEXT
+);
+"""
+
+OUTREACH_REPLIES_INDEX = (
+    "CREATE INDEX IF NOT EXISTS idx_lead_outreach_replies_place_id "
+    "ON lead_outreach_replies(place_id);"
+)
+
+OUTREACH_REPLIES_INSERT = """
+INSERT INTO lead_outreach_replies (place_id, received_at, outcome, body, notes)
+VALUES (:place_id, :received_at, :outcome, :body, :notes);
+"""
+
+OUTREACH_OPTOUTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS lead_optouts (
+    place_id     TEXT PRIMARY KEY REFERENCES leads(place_id),
+    opted_out_at TEXT NOT NULL,
+    source       TEXT NOT NULL
+);
+"""
+
+OUTREACH_OPTOUTS_UPSERT = """
+INSERT INTO lead_optouts (place_id, opted_out_at, source)
+VALUES (:place_id, :opted_out_at, :source)
+ON CONFLICT(place_id) DO UPDATE SET
+    opted_out_at = excluded.opted_out_at,
+    source       = excluded.source;
+"""
+
 
 def _apply_migrations(conn: sqlite3.Connection) -> None:
     for stmt in MIGRATIONS:
@@ -230,6 +290,10 @@ class LeadStore:
         self._conn.execute(LEAD_CATEGORIES_BACKFILL)
         self._conn.execute(OUTREACH_DRAFTS_SCHEMA)
         self._conn.execute(OUTREACH_DRAFTS_INDEX)
+        self._conn.execute(OUTREACH_SENDS_SCHEMA)
+        self._conn.execute(OUTREACH_REPLIES_SCHEMA)
+        self._conn.execute(OUTREACH_REPLIES_INDEX)
+        self._conn.execute(OUTREACH_OPTOUTS_SCHEMA)
         self._conn.commit()
 
     def close(self) -> None:
