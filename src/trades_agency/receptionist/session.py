@@ -182,6 +182,10 @@ def run_call_session(
         except EOFError:
             output_fn("[Caller disconnected]")
             break
+        # NOTE: error_msg / turn_limit / end_summary checks above MUST precede
+        # this continue. Blank lines re-enter the outer loop without re-checking
+        # the break conditions — those conditions are checked at the top of the
+        # next iteration only because the inner loop sets them and breaks.
         if not caller_line.strip():
             continue
         messages.append({"role": "user", "content": caller_line})
