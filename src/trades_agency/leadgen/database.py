@@ -660,3 +660,21 @@ class LeadStore:
             (place_id,),
         )
         return [dict(r) for r in cur.fetchall()]
+
+    def mark_optout(self, place_id: str, *, source: str = "manual") -> None:
+        """Idempotent UPSERT into lead_optouts."""
+        assert self._conn is not None, "open() first"
+        self._conn.execute(OUTREACH_OPTOUTS_UPSERT, {
+            "place_id": place_id,
+            "opted_out_at": datetime.now(tz=timezone.utc).isoformat(),
+            "source": source,
+        })
+        self._conn.commit()
+
+    def is_optout(self, place_id: str) -> bool:
+        assert self._conn is not None, "open() first"
+        row = self._conn.execute(
+            "SELECT 1 FROM lead_optouts WHERE place_id = ?",
+            (place_id,),
+        ).fetchone()
+        return row is not None

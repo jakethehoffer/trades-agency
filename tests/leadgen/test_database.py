@@ -650,3 +650,35 @@ def test_get_replies_empty_list_when_none(tmp_db_path: Path):
     store.open()
     assert store.get_replies("nope") == []
     store.close()
+
+
+def test_mark_optout_inserts_new_row(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.mark_optout("p1")
+    assert store.is_optout("p1") is True
+    store.close()
+
+
+def test_mark_optout_is_idempotent(tmp_db_path: Path):
+    """Calling twice must not raise; second call updates source/timestamp."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    store.mark_optout("p1", source="manual")
+    store.mark_optout("p1", source="sms_reply_stop")
+    assert store.is_optout("p1") is True
+    conn = store._conn
+    row = conn.execute(
+        "SELECT source FROM lead_optouts WHERE place_id = ?", ("p1",)
+    ).fetchone()
+    assert row["source"] == "sms_reply_stop"  # latest write wins
+    store.close()
+
+
+def test_is_optout_returns_false_when_missing(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    assert store.is_optout("nope") is False
+    store.close()
