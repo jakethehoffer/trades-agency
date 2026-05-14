@@ -8,6 +8,10 @@ from typing import Iterator
 
 from .models import Lead, LeadSource
 
+# Canonical reply outcome values. Must match the CHECK constraint in
+# OUTREACH_REPLIES_SCHEMA and the click.Choice in outreach/cli.py.
+REPLY_OUTCOMES = ("interested", "not_interested", "opted_out", "unclear")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS leads (
     place_id          TEXT PRIMARY KEY,
@@ -317,6 +321,14 @@ class LeadStore:
         assert self._conn is not None, "open() first"
         cur = self._conn.execute("SELECT COUNT(*) AS n FROM leads")
         return cur.fetchone()["n"]
+
+    def lead_exists(self, place_id: str) -> bool:
+        """Return True if a row exists in `leads` for this place_id."""
+        assert self._conn is not None, "open() first"
+        row = self._conn.execute(
+            "SELECT 1 FROM leads WHERE place_id = ?", (place_id,),
+        ).fetchone()
+        return row is not None
 
     def all(self) -> Iterator[Lead]:
         assert self._conn is not None, "open() first"

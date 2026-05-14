@@ -1,6 +1,6 @@
 """CLI tests for the outreach subgroup."""
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
@@ -88,8 +88,7 @@ def test_mark_sent_unknown_place_id_exits_1(tmp_path):
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
         # No lead with that place_id
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = None
+        store_inst.lead_exists.return_value = False
         result = runner.invoke(cli, [
             "outreach", "mark-sent", "nope", "--db", str(db),
         ])
@@ -103,8 +102,7 @@ def test_mark_sent_calls_store_with_cached_body_by_default(tmp_path):
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
         # Lead exists
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.lead_exists.return_value = True
         store_inst.get_outreach_draft.return_value = {
             "place_id": "p1", "lane": "lane1",
             "sms_body": "cached body", "model_id": "m", "generated_at": "x",
@@ -127,8 +125,7 @@ def test_mark_sent_uses_explicit_body_override(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.lead_exists.return_value = True
         store_inst.mark_sent.return_value = True
         result = runner.invoke(cli, [
             "outreach", "mark-sent", "p1", "--db", str(db),
@@ -150,8 +147,7 @@ def test_mark_sent_multiple_ids(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.lead_exists.return_value = True
         store_inst.get_outreach_draft.return_value = {
             "place_id": "X", "lane": "lane1",
             "sms_body": "body", "model_id": "m", "generated_at": "x",
@@ -169,8 +165,7 @@ def test_mark_sent_skipped_without_force_logs_warning(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.lead_exists.return_value = True
         store_inst.get_outreach_draft.return_value = {
             "place_id": "p1", "lane": "lane1",
             "sms_body": "body", "model_id": "m", "generated_at": "x",
@@ -188,8 +183,7 @@ def test_log_reply_unknown_place_id_exits_1(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = None
+        store_inst.lead_exists.return_value = False
         result = runner.invoke(cli, [
             "outreach", "log-reply", "nope",
             "--outcome", "interested", "--db", str(db),
@@ -202,9 +196,11 @@ def test_log_reply_writes_row(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        # First call: validate place_id; second: check for prior send
-        store_inst._conn.execute.return_value.fetchone.side_effect = [(1,), (1,)]
+        store_inst.lead_exists.return_value = True
+        store_inst.get_send.return_value = {
+            "place_id": "p1", "sent_at": "x", "sent_via": "manual_sms",
+            "sms_body_used": "body", "sender_note": None,
+        }
         store_inst.log_reply.return_value = 42
         result = runner.invoke(cli, [
             "outreach", "log-reply", "p1",
@@ -224,9 +220,9 @@ def test_log_reply_warns_when_no_prior_send(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
         # lead exists, no send exists
-        store_inst._conn.execute.return_value.fetchone.side_effect = [(1,), None]
+        store_inst.lead_exists.return_value = True
+        store_inst.get_send.return_value = None
         store_inst.log_reply.return_value = 1
         result = runner.invoke(cli, [
             "outreach", "log-reply", "p1",
@@ -253,8 +249,7 @@ def test_optout_unknown_place_id_exits_1(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = None
+        store_inst.lead_exists.return_value = False
         result = runner.invoke(cli, [
             "outreach", "optout", "nope", "--db", str(db),
         ])
@@ -266,8 +261,7 @@ def test_optout_calls_mark_optout(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.lead_exists.return_value = True
         result = runner.invoke(cli, [
             "outreach", "optout", "p1", "--db", str(db),
         ])
@@ -280,8 +274,7 @@ def test_optout_with_custom_source(tmp_path):
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
-        store_inst._conn = MagicMock()
-        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.lead_exists.return_value = True
         result = runner.invoke(cli, [
             "outreach", "optout", "p1", "--source", "sms_reply_stop",
             "--db", str(db),

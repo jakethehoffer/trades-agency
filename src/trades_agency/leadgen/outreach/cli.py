@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from ..database import LeadStore
+from ..database import REPLY_OUTCOMES, LeadStore
 
 DEFAULT_DB = Path("data/leads.db")
 
@@ -49,15 +49,6 @@ def outreach_next(db_path: Path, count: int) -> None:
         store.close()
 
 
-def _lead_exists(store: LeadStore, place_id: str) -> bool:
-    """Direct query against `leads` table (avoids loading the full row)."""
-    conn = store._conn
-    assert conn is not None, "store.open() first"
-    return conn.execute(
-        "SELECT 1 FROM leads WHERE place_id = ?", (place_id,),
-    ).fetchone() is not None
-
-
 @outreach_cli.command("mark-sent")
 @click.argument("place_ids", nargs=-1, required=True)
 @click.option("--db", "db_path", default=DEFAULT_DB,
@@ -83,7 +74,7 @@ def outreach_mark_sent(
     store.open()
     try:
         # First pass: validate all place_ids exist.
-        unknown = [pid for pid in place_ids if not _lead_exists(store, pid)]
+        unknown = [pid for pid in place_ids if not store.lead_exists(pid)]
         if unknown:
             for pid in unknown:
                 click.echo(f"Unknown place_id: {pid}", err=True)
@@ -115,13 +106,10 @@ def outreach_mark_sent(
         store.close()
 
 
-OUTCOME_CHOICES = ["interested", "not_interested", "opted_out", "unclear"]
-
-
 @outreach_cli.command("log-reply")
 @click.argument("place_id")
 @click.option("--outcome", required=True,
-              type=click.Choice(OUTCOME_CHOICES),
+              type=click.Choice(list(REPLY_OUTCOMES)),
               help="Outcome of the conversation so far.")
 @click.option("--text", "body", default=None,
               help="Verbatim text of the inbound reply.")
@@ -140,15 +128,11 @@ def outreach_log_reply(
     store = LeadStore(db_path)
     store.open()
     try:
-        if not _lead_exists(store, place_id):
+        if not store.lead_exists(place_id):
             click.echo(f"Unknown place_id: {place_id}", err=True)
             raise click.exceptions.Exit(1)
         # Warn if no prior send (inbound-first)
-        prior_send = store._conn.execute(
-            "SELECT 1 FROM lead_outreach_sends WHERE place_id = ?",
-            (place_id,),
-        ).fetchone()
-        if prior_send is None:
+        if store.get_send(place_id) is None:
             click.echo(
                 f"Warning: inbound-first reply on {place_id} "
                 f"(no send recorded yet).",
@@ -172,7 +156,7 @@ def outreach_optout(place_id: str, source: str, db_path: Path) -> None:
     store = LeadStore(db_path)
     store.open()
     try:
-        if not _lead_exists(store, place_id):
+        if not store.lead_exists(place_id):
             click.echo(f"Unknown place_id: {place_id}", err=True)
             raise click.exceptions.Exit(1)
         store.mark_optout(place_id, source=source)

@@ -56,6 +56,15 @@ def test_count_returns_total(tmp_db_path: Path):
     store.close()
 
 
+def test_lead_exists_returns_correct_bool(tmp_db_path: Path):
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    assert store.lead_exists("p1") is True
+    assert store.lead_exists("does-not-exist") is False
+    store.close()
+
+
 def test_all_returns_lead_instances(tmp_db_path: Path):
     store = LeadStore(tmp_db_path)
     store.open()
