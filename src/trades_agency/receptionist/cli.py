@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import click
+from pydantic import ValidationError
 
 from .config import DEFAULT_PROFILE_DIR, load_profile
 from .session import run_call_session
@@ -40,7 +41,7 @@ def call_cmd(business_id: str, profile_dir: Path) -> None:
     """Start an interactive call session as <BUSINESS_ID>."""
     try:
         profile = load_profile(business_id, base_dir=profile_dir)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError, ValidationError) as exc:
         click.echo(str(exc), err=True)
         raise click.exceptions.Exit(1)
 

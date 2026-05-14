@@ -34,7 +34,40 @@ def test_call_cmd_unknown_business_id_exits_1(tmp_path: Path):
         "call", "missing", "--profile-dir", str(tmp_path),
     ])
     assert result.exit_code != 0
-    assert "missing" in result.output or "not found" in result.output.lower()
+    assert "not found" in result.output.lower()
+
+
+def test_call_cmd_malformed_profile_exits_1(tmp_path: Path):
+    """A JSON file present but failing Pydantic validation must exit cleanly, not traceback."""
+    (tmp_path / "broken.json").write_text('{"id": "broken"}', encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(receptionist_cli, [
+        "call", "broken", "--profile-dir", str(tmp_path),
+    ])
+    assert result.exit_code != 0
+    # No Python traceback in output (clean error path)
+    assert "Traceback" not in result.output
+
+
+def test_call_cmd_id_mismatch_exits_1(tmp_path: Path):
+    """A JSON file whose `id` field doesn't match the filename must exit cleanly."""
+    import json
+    (tmp_path / "right-name.json").write_text(
+        json.dumps({
+            "id": "wrong-id",
+            "name": "X", "city": "Toronto", "phone": "+14165550100",
+            "services": [{"name": "S", "base_price_cad": 100, "duration_min": 30}],
+            "hours_weekday": "08:00-18:00",
+        }),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    result = runner.invoke(receptionist_cli, [
+        "call", "right-name", "--profile-dir", str(tmp_path),
+    ])
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+    assert "id" in result.output.lower()
 
 
 def test_call_cmd_prints_booking_summary(tmp_profile_dir: Path):
