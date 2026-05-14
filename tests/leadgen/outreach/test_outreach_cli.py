@@ -290,3 +290,58 @@ def test_optout_with_custom_source(tmp_path):
         store_inst.mark_optout.assert_called_once_with(
             "p1", source="sms_reply_stop",
         )
+
+
+def test_stats_renders_all_fields(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst.outreach_stats.return_value = {
+            "drafts_available": 12,
+            "sent_total":       7,
+            "sent_lane1":       5,
+            "sent_lane3":       2,
+            "replies_total":    3,
+            "replies_by_outcome": {
+                "interested":     1,
+                "not_interested": 1,
+                "opted_out":      1,
+                "unclear":        0,
+            },
+            "optouts_total":    1,
+            "reply_rate":       3 / 7,
+        }
+        result = runner.invoke(cli, ["outreach", "stats", "--db", str(db)])
+
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "12" in out          # drafts_available
+    assert "7" in out           # sent_total
+    assert "5 lane1" in out or "lane1: 5" in out.lower() or "5" in out
+    assert "interested" in out
+    assert "opted_out" in out
+    # reply_rate as percentage: 3/7 = 42.857... so "42" or "43" should appear
+    assert "42" in out or "43" in out
+
+
+def test_stats_zero_state(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst.outreach_stats.return_value = {
+            "drafts_available": 0,
+            "sent_total": 0, "sent_lane1": 0, "sent_lane3": 0,
+            "replies_total": 0,
+            "replies_by_outcome": {
+                "interested": 0, "not_interested": 0,
+                "opted_out": 0, "unclear": 0,
+            },
+            "optouts_total": 0,
+            "reply_rate": 0.0,
+        }
+        result = runner.invoke(cli, ["outreach", "stats", "--db", str(db)])
+    assert result.exit_code == 0, result.output
+    # No crash, prints "0" several times, prints "0%" or "0.0%" for reply rate
+    assert "0" in result.output

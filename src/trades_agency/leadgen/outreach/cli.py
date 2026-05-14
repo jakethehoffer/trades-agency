@@ -182,3 +182,31 @@ def outreach_optout(place_id: str, source: str, db_path: Path) -> None:
         click.echo(f"Opted out: {place_id} (source={source}).")
     finally:
         store.close()
+
+
+@outreach_cli.command("stats")
+@click.option("--db", "db_path", default=DEFAULT_DB,
+              type=click.Path(path_type=Path), show_default=True)
+def outreach_stats(db_path: Path) -> None:
+    """Print one-page outreach summary."""
+    store = LeadStore(db_path)
+    store.open()
+    try:
+        s = store.outreach_stats()
+        pct = int(round(s["reply_rate"] * 100))
+        click.echo("Outreach stats")
+        click.echo("--------------")
+        click.echo(f"Drafts available:   {s['drafts_available']}")
+        click.echo(
+            f"Sent:               {s['sent_total']}  "
+            f"({s['sent_lane1']} lane1, {s['sent_lane3']} lane3)"
+        )
+        click.echo(f"Replies received:   {s['replies_total']}  ({pct}% reply rate)")
+        rbo = s["replies_by_outcome"]
+        click.echo(f"  interested:       {rbo['interested']}")
+        click.echo(f"  not_interested:   {rbo['not_interested']}")
+        click.echo(f"  opted_out:        {rbo['opted_out']}")
+        click.echo(f"  unclear:          {rbo['unclear']}")
+        click.echo(f"Opt-out list size:  {s['optouts_total']}")
+    finally:
+        store.close()
