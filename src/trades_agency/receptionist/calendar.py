@@ -88,6 +88,10 @@ class InMemoryCalendar:
             if hours is not None:
                 open_t, close_t = _parse_hours(hours)
                 # Slot must fit entirely within business hours (start + 30 min)
+                # DST caveat: `slot_end.time()` strips tz, so the fall-back hour
+                # (1:00-2:00am Toronto, once a year) compares wall-clock minutes
+                # without honoring the fold flag. Acceptable for a daytime
+                # business-hours scheduler; revisit if we ever schedule overnight.
                 slot_end = cursor + timedelta(minutes=SLOT_GRANULARITY_MIN)
                 if (cursor.time() >= open_t
                         and slot_end.time() <= close_t

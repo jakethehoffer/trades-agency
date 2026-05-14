@@ -15,8 +15,7 @@ TZ = ZoneInfo("America/Toronto")
 
 def _profile(sample_profile_dict: dict, **overrides) -> BusinessProfile:
     """Build a BusinessProfile from the sample dict with overrides."""
-    sample_profile_dict.update(overrides)
-    return BusinessProfile(**sample_profile_dict)
+    return BusinessProfile(**{**sample_profile_dict, **overrides})
 
 
 def test_check_availability_returns_slots_within_hours(sample_profile_dict):
@@ -113,4 +112,4 @@ def test_check_availability_returns_max_6_slots(sample_profile_dict):
     cal = InMemoryCalendar()
     start = datetime(2026, 5, 13, 8, 0, tzinfo=TZ)
     slots = cal.check_availability(profile, start=start, hours_ahead=24)
-    assert len(slots) <= 6
+    assert len(slots) == 6  # MAX_SLOTS_RETURNED cap should fire
