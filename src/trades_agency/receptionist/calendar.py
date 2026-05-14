@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from typing import Callable
 from zoneinfo import ZoneInfo
 
 from .config import BusinessProfile
@@ -51,14 +52,26 @@ def _hours_for_weekday(profile: BusinessProfile, weekday: int) -> str | None:
 
 class InMemoryCalendar:
     """Holds Booking instances in memory; supports slot queries and conflict
-    detection. Time zone defaults to America/Toronto."""
+    detection. Time zone defaults to America/Toronto.
 
-    def __init__(self, tz: ZoneInfo | None = None) -> None:
+    Pass `now_fn` to pin the calendar's notion of "now" — useful for demos
+    that need a consistent business-hours window regardless of the wall clock.
+    """
+
+    def __init__(
+        self,
+        tz: ZoneInfo | None = None,
+        *,
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
         self._tz = tz if tz is not None else ZoneInfo("America/Toronto")
         self._bookings: list[Booking] = []
+        self._now_fn = now_fn
 
     def now(self) -> datetime:
-        """Current time in this calendar's tz. Override in tests if needed."""
+        """Current time in this calendar's tz, or the injected `now_fn()`."""
+        if self._now_fn is not None:
+            return self._now_fn()
         return datetime.now(self._tz)
 
     def check_availability(

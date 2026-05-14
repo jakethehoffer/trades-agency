@@ -113,3 +113,13 @@ def test_check_availability_returns_max_6_slots(sample_profile_dict):
     start = datetime(2026, 5, 13, 8, 0, tzinfo=TZ)
     slots = cal.check_availability(profile, start=start, hours_ahead=24)
     assert len(slots) == 6  # MAX_SLOTS_RETURNED cap should fire
+
+
+def test_calendar_now_fn_override():
+    """When now_fn is provided, calendar.now() must return its value
+    instead of the wall clock."""
+    fixed = datetime(2026, 5, 13, 10, 0, tzinfo=ZoneInfo("America/Toronto"))
+    cal = InMemoryCalendar(now_fn=lambda: fixed)
+    assert cal.now() == fixed
+    # Same instance, called twice — must return the same fixed value
+    assert cal.now() == fixed
