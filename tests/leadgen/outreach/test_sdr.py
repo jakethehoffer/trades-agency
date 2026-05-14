@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from trades_agency.leadgen.outreach.sdr import (
     CLAUDE_MODEL,
     MAX_TOKENS,
     SMS_HARD_MAX_CHARS,
+    SMS_TARGET_MAX_CHARS,
 )
 
 
@@ -182,15 +184,12 @@ def test_generate_sms_draft_propagates_api_errors():
         )
 
 
-import logging
-
-
 def test_generate_sms_draft_warns_when_body_exceeds_160(caplog):
     """A body >160 chars must log a WARNING at the leadgen logger; the body
     is returned unchanged (subject only to the existing 320-char truncate)."""
     lead = _lead()
     over_budget = "Hi " + ("x" * 197) + " Reply STOP"  # 211 chars
-    assert len(over_budget) > 160
+    assert len(over_budget) > SMS_TARGET_MAX_CHARS
     client = MagicMock()
     client.messages.create.return_value = _mock_anthropic_response(over_budget)
 
@@ -218,7 +217,7 @@ def test_generate_sms_draft_does_not_warn_under_160(caplog):
     """A body <=160 chars must not log any warning."""
     lead = _lead()
     under_budget = "Hi Acme - short msg. Reply STOP to opt out."  # 43 chars
-    assert len(under_budget) <= 160
+    assert len(under_budget) <= SMS_TARGET_MAX_CHARS
     client = MagicMock()
     client.messages.create.return_value = _mock_anthropic_response(under_budget)
 
@@ -248,7 +247,7 @@ def test_generate_sms_draft_warns_after_truncate_for_huge_output(caplog):
             client=client,
         )
 
-    assert len(result) == 320  # truncate-then-warn order
+    assert len(result) == SMS_HARD_MAX_CHARS  # truncate-then-warn order
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     msg = warnings[0].getMessage()

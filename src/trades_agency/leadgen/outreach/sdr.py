@@ -30,6 +30,8 @@ MAX_TOKENS = 200
 SMS_TARGET_MAX_CHARS = 160
 SMS_HARD_MAX_CHARS = 320
 
+_log = logging.getLogger("leadgen")
+
 
 def assemble_user_message(
     lead: Lead,
@@ -107,7 +109,7 @@ def generate_sms_draft(
     if len(body) > SMS_HARD_MAX_CHARS:
         body = body[:SMS_HARD_MAX_CHARS]
     if len(body) > SMS_TARGET_MAX_CHARS:
-        logging.getLogger("leadgen").warning(
+        _log.warning(
             "SMS draft exceeds 160-char target: %d chars for %s (lane=%s)",
             len(body), lead.place_id, lane,
         )
