@@ -21,7 +21,7 @@ Goal of the SMS: book a 15-minute discovery call this week.
 
 Constraints:
 - Plain text, no emoji, no markdown, no buzzwords ("solutions", "synergy", "scale", "revolutionary")
-- Stay under 160 characters if at all possible. Hard max 320 characters.
+- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Going over 160 is a failure.
 - Mention "Toronto" once
 - Include "Reply STOP to opt out" at the end (CASL hint)
 - Use exactly one specific personalization point from the data the user provides (the review count, the specific category, or a platform signal if present)
@@ -30,8 +30,8 @@ Constraints:
 
 Output ONLY the SMS body, no preamble, no explanation.
 
-Example output for a hypothetical HVAC contractor with 100 reviews:
-Hi Acme HVAC - saw your 100+ Toronto reviews, you must be slammed. We help local HVAC shops capture the calls they miss between jobs with an AI receptionist. 5-min chat this week? Reply STOP to opt out.
+Example output for a hypothetical HVAC contractor with 100 reviews (153 chars):
+Hi Acme HVAC - your 100 Toronto reviews say you're busy. We catch missed calls 24/7 with an AI receptionist. Quick chat this week? Reply STOP to opt out.
 """
 
 
@@ -47,7 +47,7 @@ Goal of the SMS: book a 15-minute discovery call this week.
 
 Constraints:
 - Plain text, no emoji, no markdown, no buzzwords ("solutions", "synergy", "scale", "revolutionary")
-- Stay under 160 characters if at all possible. Hard max 320 characters.
+- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Going over 160 is a failure.
 - Mention "Toronto" once
 - Include "Reply STOP to opt out" at the end (CASL hint)
 - Use exactly one specific personalization point from the data the user provides (the specific trade category, the rating, or the neighborhood)
@@ -56,6 +56,6 @@ Constraints:
 
 Output ONLY the SMS body, no preamble, no explanation.
 
-Example output for a hypothetical solo plumber with 12 reviews:
-Hi Bob's Plumbing - Toronto Yelp showed us your shop. For solo plumbers, every call missed while on the job is a lost lead. Our AI receptionist catches them 24/7. Worth a 5-min chat? Reply STOP to opt out.
+Example output for a hypothetical solo plumber with 12 reviews (144 chars):
+Hi Bob's Plumbing - Toronto Yelp profile caught our eye. AI receptionist books calls while you're on the job. 5-min chat? Reply STOP to opt out.
 """
