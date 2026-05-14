@@ -80,3 +80,104 @@ def test_outreach_next_zero_candidates_message(tmp_path):
         result = runner.invoke(cli, ["outreach", "next", "--db", str(db)])
         assert result.exit_code == 0
         assert "No pending drafts" in result.output
+
+
+def test_mark_sent_unknown_place_id_exits_1(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        # No lead with that place_id
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = None
+        result = runner.invoke(cli, [
+            "outreach", "mark-sent", "nope", "--db", str(db),
+        ])
+        assert result.exit_code == 1
+        assert "nope" in result.output
+
+
+def test_mark_sent_calls_store_with_cached_body_by_default(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        # Lead exists
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.get_outreach_draft.return_value = {
+            "place_id": "p1", "lane": "lane1",
+            "sms_body": "cached body", "model_id": "m", "generated_at": "x",
+        }
+        store_inst.mark_sent.return_value = True
+        result = runner.invoke(cli, [
+            "outreach", "mark-sent", "p1", "--db", str(db),
+        ])
+        assert result.exit_code == 0, result.output
+        store_inst.mark_sent.assert_called_once_with(
+            "p1", sent_via="manual_sms",
+            sms_body_used="cached body",
+            sender_note=None,
+            force=False,
+        )
+
+
+def test_mark_sent_uses_explicit_body_override(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.mark_sent.return_value = True
+        result = runner.invoke(cli, [
+            "outreach", "mark-sent", "p1", "--db", str(db),
+            "--body", "actually sent this",
+        ])
+        assert result.exit_code == 0, result.output
+        # When --body is provided, get_outreach_draft is NOT consulted
+        store_inst.get_outreach_draft.assert_not_called()
+        store_inst.mark_sent.assert_called_once_with(
+            "p1", sent_via="manual_sms",
+            sms_body_used="actually sent this",
+            sender_note=None,
+            force=False,
+        )
+
+
+def test_mark_sent_multiple_ids(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.get_outreach_draft.return_value = {
+            "place_id": "X", "lane": "lane1",
+            "sms_body": "body", "model_id": "m", "generated_at": "x",
+        }
+        store_inst.mark_sent.return_value = True
+        result = runner.invoke(cli, [
+            "outreach", "mark-sent", "p1", "p2", "p3", "--db", str(db),
+        ])
+        assert result.exit_code == 0, result.output
+        assert store_inst.mark_sent.call_count == 3
+
+
+def test_mark_sent_skipped_without_force_logs_warning(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = (1,)
+        store_inst.get_outreach_draft.return_value = {
+            "place_id": "p1", "lane": "lane1",
+            "sms_body": "body", "model_id": "m", "generated_at": "x",
+        }
+        store_inst.mark_sent.return_value = False  # already-sent skip
+        result = runner.invoke(cli, [
+            "outreach", "mark-sent", "p1", "--db", str(db),
+        ])
+        assert result.exit_code == 0, result.output
+        assert "already sent" in result.output.lower() or "skipped" in result.output.lower()

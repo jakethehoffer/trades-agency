@@ -50,3 +50,69 @@ def outreach_next(db_path: Path, count: int) -> None:
             click.echo("")
     finally:
         store.close()
+
+
+def _lead_exists(store: LeadStore, place_id: str) -> bool:
+    """Direct query against `leads` table (avoids loading the full row)."""
+    conn = store._conn
+    assert conn is not None, "store.open() first"
+    return conn.execute(
+        "SELECT 1 FROM leads WHERE place_id = ?", (place_id,),
+    ).fetchone() is not None
+
+
+@outreach_cli.command("mark-sent")
+@click.argument("place_ids", nargs=-1, required=True)
+@click.option("--db", "db_path", default=DEFAULT_DB,
+              type=click.Path(path_type=Path), show_default=True)
+@click.option("--via", "sent_via", default="manual_sms", show_default=True,
+              help="Channel used to send (e.g. manual_sms, imessage, phone_link).")
+@click.option("--body", "sms_body", default=None,
+              help="Actual body sent. Defaults to cached draft if omitted.")
+@click.option("--note", "sender_note", default=None,
+              help="Optional free-text annotation.")
+@click.option("--force", is_flag=True,
+              help="Overwrite an existing send row for this lead.")
+def outreach_mark_sent(
+    place_ids: tuple[str, ...],
+    db_path: Path,
+    sent_via: str,
+    sms_body: str | None,
+    sender_note: str | None,
+    force: bool,
+) -> None:
+    """Record one or more manual sends."""
+    store = LeadStore(db_path)
+    store.open()
+    try:
+        # First pass: validate all place_ids exist.
+        unknown = [pid for pid in place_ids if not _lead_exists(store, pid)]
+        if unknown:
+            for pid in unknown:
+                click.echo(f"Unknown place_id: {pid}", err=True)
+            raise click.exceptions.Exit(1)
+
+        for pid in place_ids:
+            body_to_use = sms_body
+            if body_to_use is None:
+                draft = store.get_outreach_draft(pid)
+                if draft is None:
+                    click.echo(
+                        f"No cached draft for {pid} and --body not provided; "
+                        f"skipping.", err=True,
+                    )
+                    continue
+                body_to_use = draft["sms_body"]
+            inserted = store.mark_sent(
+                pid,
+                sent_via=sent_via,
+                sms_body_used=body_to_use,
+                sender_note=sender_note,
+                force=force,
+            )
+            if inserted:
+                click.echo(f"Marked sent: {pid}")
+            else:
+                click.echo(f"Skipped {pid}: already sent (pass --force to overwrite).")
+    finally:
+        store.close()
