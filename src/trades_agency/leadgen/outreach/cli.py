@@ -116,3 +116,49 @@ def outreach_mark_sent(
                 click.echo(f"Skipped {pid}: already sent (pass --force to overwrite).")
     finally:
         store.close()
+
+
+OUTCOME_CHOICES = ["interested", "not_interested", "opted_out", "unclear"]
+
+
+@outreach_cli.command("log-reply")
+@click.argument("place_id")
+@click.option("--outcome", required=True,
+              type=click.Choice(OUTCOME_CHOICES),
+              help="Outcome of the conversation so far.")
+@click.option("--text", "body", default=None,
+              help="Verbatim text of the inbound reply.")
+@click.option("--notes", default=None,
+              help="Your own annotation about this reply.")
+@click.option("--db", "db_path", default=DEFAULT_DB,
+              type=click.Path(path_type=Path), show_default=True)
+def outreach_log_reply(
+    place_id: str,
+    outcome: str,
+    body: str | None,
+    notes: str | None,
+    db_path: Path,
+) -> None:
+    """Record a reply for one lead. Opt-out outcome also marks the lead opted out."""
+    store = LeadStore(db_path)
+    store.open()
+    try:
+        if not _lead_exists(store, place_id):
+            click.echo(f"Unknown place_id: {place_id}", err=True)
+            raise click.exceptions.Exit(1)
+        # Warn if no prior send (inbound-first)
+        prior_send = store._conn.execute(
+            "SELECT 1 FROM lead_outreach_sends WHERE place_id = ?",
+            (place_id,),
+        ).fetchone()
+        if prior_send is None:
+            click.echo(
+                f"Warning: inbound-first reply on {place_id} "
+                f"(no send recorded yet).",
+            )
+        reply_id = store.log_reply(
+            place_id, outcome=outcome, body=body, notes=notes,
+        )
+        click.echo(f"Logged reply #{reply_id} for {place_id} ({outcome}).")
+    finally:
+        store.close()

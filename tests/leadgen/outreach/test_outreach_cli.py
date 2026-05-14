@@ -181,3 +181,68 @@ def test_mark_sent_skipped_without_force_logs_warning(tmp_path):
         ])
         assert result.exit_code == 0, result.output
         assert "already sent" in result.output.lower() or "skipped" in result.output.lower()
+
+
+def test_log_reply_unknown_place_id_exits_1(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        store_inst._conn.execute.return_value.fetchone.return_value = None
+        result = runner.invoke(cli, [
+            "outreach", "log-reply", "nope",
+            "--outcome", "interested", "--db", str(db),
+        ])
+        assert result.exit_code == 1
+
+
+def test_log_reply_writes_row(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        # First call: validate place_id; second: check for prior send
+        store_inst._conn.execute.return_value.fetchone.side_effect = [(1,), (1,)]
+        store_inst.log_reply.return_value = 42
+        result = runner.invoke(cli, [
+            "outreach", "log-reply", "p1",
+            "--outcome", "interested",
+            "--text", "ok call me",
+            "--notes", "warm",
+            "--db", str(db),
+        ])
+        assert result.exit_code == 0, result.output
+        store_inst.log_reply.assert_called_once_with(
+            "p1", outcome="interested", body="ok call me", notes="warm",
+        )
+
+
+def test_log_reply_warns_when_no_prior_send(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst._conn = MagicMock()
+        # lead exists, no send exists
+        store_inst._conn.execute.return_value.fetchone.side_effect = [(1,), None]
+        store_inst.log_reply.return_value = 1
+        result = runner.invoke(cli, [
+            "outreach", "log-reply", "p1",
+            "--outcome", "interested", "--db", str(db),
+        ])
+        assert result.exit_code == 0
+        assert "inbound-first" in result.output.lower() or "no send" in result.output.lower()
+
+
+def test_log_reply_rejects_invalid_outcome(tmp_path):
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    result = runner.invoke(cli, [
+        "outreach", "log-reply", "p1",
+        "--outcome", "bogus", "--db", str(db),
+    ])
+    # Click's Choice option fails at parse time
+    assert result.exit_code != 0
+    assert "bogus" in result.output or "invalid" in result.output.lower()
