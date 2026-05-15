@@ -21,6 +21,8 @@ class ConsentBasis(str, Enum):
     """
     GOOGLE_PLACES_PUBLIC = "google_places_public"
     YELP_PUBLIC = "yelp_public"
+    # TODO: add TORONTO_OPEN_DATA_PUBLIC when that source client is built
+    # (LeadSource.TORONTO_OPEN_DATA exists but has no current client)
     REFERRAL = "referral"
     MANUAL = "manual"
 

@@ -894,6 +894,25 @@ def test_consent_basis_persists(tmp_db_path: Path):
     store.close()
 
 
+def test_unknown_consent_basis_value_logs_warning_and_returns_none(tmp_db_path: Path, caplog):
+    """An unrecognized consent_basis string in the DB must not crash;
+    returns None and logs a warning."""
+    import logging
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    # Manually write a bogus value to simulate corruption / future enum drift
+    store._conn.execute(
+        "UPDATE leads SET consent_basis = 'mystery_source' WHERE place_id = 'p1'"
+    )
+    store._conn.commit()
+    with caplog.at_level(logging.WARNING, logger="leadgen"):
+        leads = list(store.all())
+    assert leads[0].consent_basis is None
+    assert any("mystery_source" in r.getMessage() for r in caplog.records)
+    store.close()
+
+
 def test_consent_basis_backfilled_from_source(tmp_db_path: Path):
     """A pre-migration DB with google_places leads gets GOOGLE_PLACES_PUBLIC on open()."""
     import sqlite3

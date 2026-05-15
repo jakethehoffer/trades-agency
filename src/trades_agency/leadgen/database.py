@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
 from .models import ConsentBasis, Lead, LeadSource
+
+_log = logging.getLogger("leadgen")
 
 # Canonical reply outcome values. Must match the CHECK constraint in
 # OUTREACH_REPLIES_SCHEMA and the click.Choice in outreach/cli.py.
@@ -39,7 +42,9 @@ MIGRATIONS = [
     "ALTER TABLE leads ADD COLUMN photos_count INTEGER",
     "ALTER TABLE leads ADD COLUMN canonical_lead_id TEXT",
     "ALTER TABLE leads ADD COLUMN consent_basis TEXT",
-    # Backfill from source for existing rows (idempotent via IS NULL guard)
+    # Backfill from source for legacy rows. Run on every open() but match
+    # zero rows after first application (idempotent via IS NULL guard).
+    # Negligible cost for current table size; revisit if leads grows to 10k+.
     "UPDATE leads SET consent_basis = 'google_places_public' "
     "WHERE consent_basis IS NULL AND source = 'google_places'",
     "UPDATE leads SET consent_basis = 'yelp_public' "
@@ -348,7 +353,12 @@ class LeadStore:
             bt_raw = row["business_types"]
             business_types = json.loads(bt_raw) if bt_raw is not None else None
             consent_raw = row["consent_basis"] if "consent_basis" in row.keys() else None
-            consent_basis = ConsentBasis(consent_raw) if consent_raw else None
+            try:
+                consent_basis = ConsentBasis(consent_raw) if consent_raw else None
+            except ValueError:
+                _log.warning("Unknown consent_basis %r for lead %s; treating as None",
+                             consent_raw, row["place_id"])
+                consent_basis = None
             yield Lead(
                 place_id=row["place_id"],
                 name=row["name"],
@@ -743,7 +753,12 @@ class LeadStore:
             bt_raw = row["business_types"]
             business_types = json.loads(bt_raw) if bt_raw is not None else None
             consent_raw = row["consent_basis"] if "consent_basis" in row.keys() else None
-            consent_basis = ConsentBasis(consent_raw) if consent_raw else None
+            try:
+                consent_basis = ConsentBasis(consent_raw) if consent_raw else None
+            except ValueError:
+                _log.warning("Unknown consent_basis %r for lead %s; treating as None",
+                             consent_raw, row["place_id"])
+                consent_basis = None
             lead = Lead(
                 place_id=row["place_id"],
                 name=row["name"],
