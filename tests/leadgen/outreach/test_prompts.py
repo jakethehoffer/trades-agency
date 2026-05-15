@@ -24,7 +24,7 @@ def test_lane1_prompt_states_explicit_160_char_budget():
     """The prompt must demand the 160-char budget explicitly, not 'if possible'."""
     assert "160 characters TOTAL" in LANE1_SYSTEM_PROMPT
     assert "Reply STOP to opt out" in LANE1_SYSTEM_PROMPT
-    assert "139 characters" in LANE1_SYSTEM_PROMPT
+    assert "130 characters" in LANE1_SYSTEM_PROMPT
     # The old soft directive must be gone
     assert "if at all possible" not in LANE1_SYSTEM_PROMPT
     assert "Hard max 320" not in LANE1_SYSTEM_PROMPT
@@ -33,7 +33,7 @@ def test_lane1_prompt_states_explicit_160_char_budget():
 def test_lane3_prompt_states_explicit_160_char_budget():
     assert "160 characters TOTAL" in LANE3_SYSTEM_PROMPT
     assert "Reply STOP to opt out" in LANE3_SYSTEM_PROMPT
-    assert "139 characters" in LANE3_SYSTEM_PROMPT
+    assert "130 characters" in LANE3_SYSTEM_PROMPT
     assert "if at all possible" not in LANE3_SYSTEM_PROMPT
     assert "Hard max 320" not in LANE3_SYSTEM_PROMPT
 
@@ -96,3 +96,26 @@ def test_prompt_example_annotation_matches_actual_length():
             f"{label} annotation says {annotated_length} chars but body is "
             f"{len(example_body)} chars"
         )
+
+
+def test_lane1_prompt_references_sender_directive(monkeypatch):
+    """When OUTREACH_SENDER_NAME is set, LANE1 prompt must reference it and
+    direct Claude to end with the canonical sign-off."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
+    import importlib
+    from trades_agency.leadgen.outreach import prompts
+    importlib.reload(prompts)
+    assert "Reply STOP to opt out" in prompts.LANE1_SYSTEM_PROMPT
+    assert "End your SMS with" in prompts.LANE1_SYSTEM_PROMPT
+    assert "Jake" in prompts.LANE1_SYSTEM_PROMPT
+
+
+def test_lane3_prompt_references_sender_directive(monkeypatch):
+    """Same contract for LANE3."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
+    import importlib
+    from trades_agency.leadgen.outreach import prompts
+    importlib.reload(prompts)
+    assert "Reply STOP to opt out" in prompts.LANE3_SYSTEM_PROMPT
+    assert "End your SMS with" in prompts.LANE3_SYSTEM_PROMPT
+    assert "Jake" in prompts.LANE3_SYSTEM_PROMPT

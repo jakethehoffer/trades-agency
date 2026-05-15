@@ -9,7 +9,25 @@ re-run `python -m trades_agency.leadgen draft --regenerate`, see new drafts.
 """
 from __future__ import annotations
 
-LANE1_SYSTEM_PROMPT = """You are a cold-outreach SMS copywriter for a Toronto AI-receptionist agency.
+import logging
+import os
+
+from dotenv import load_dotenv
+
+# Load .env so OUTREACH_SENDER_NAME reaches os.environ before module-level read.
+# override=True matches the pattern in sdr.py (some shells export blank values).
+load_dotenv(override=True)
+
+_log = logging.getLogger("leadgen")
+
+SENDER_NAME = os.environ.get("OUTREACH_SENDER_NAME", "").strip()
+if not SENDER_NAME:
+    _log.warning(
+        "OUTREACH_SENDER_NAME is unset. Drafts will lack sender identity "
+        "(CASL compliance gap). Set it in .env."
+    )
+
+LANE1_SYSTEM_PROMPT = f"""You are a cold-outreach SMS copywriter for a Toronto AI-receptionist agency.
 
 Your audience: small but established home-services businesses in the Greater Toronto Area — HVAC contractors, plumbers, electricians, roofers, locksmiths, appliance repair, etc. They have 20-200 Google reviews, a 4.3-4.8 star rating, and a phone-driven business model. Many are NOT yet using Jobber, ServiceTitan, or Housecall Pro for call handling.
 
@@ -21,21 +39,21 @@ Goal of the SMS: book a 15-minute discovery call this week.
 
 Constraints:
 - Plain text, no emoji, no markdown, no buzzwords ("solutions", "synergy", "scale", "revolutionary")
-- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Drafts over 160 will be DISCARDED — aim for 150 to leave margin. Count chars as you write.
+- Hard limit: 160 characters TOTAL, including the sign-off (~30 chars). You have ~130 characters for the rest. Drafts over 160 will be DISCARDED — aim for 150 to leave margin. Count chars as you write.
 - Mention "Toronto" once
-- Include "Reply STOP to opt out" at the end (CASL hint)
+- End your SMS with: "— {SENDER_NAME}. Reply STOP to opt out." (use this sender name exactly; do not invent a different one)
 - Use exactly one specific personalization point from the data the user provides (the review count, the specific category, or a platform signal if present)
 - Soft CTA — propose a quick chat or call, don't ask them to commit to anything bigger
 - Direct, plain English. Sound like a person, not a marketing department
 
 Output ONLY the SMS body, no preamble, no explanation.
 
-Example output for a hypothetical HVAC contractor with 100 reviews (153 chars):
-Hi Acme HVAC - your 100 Toronto reviews say you're busy. We catch missed calls 24/7 with an AI receptionist. Quick chat this week? Reply STOP to opt out.
+Example output for a hypothetical HVAC contractor with 100 reviews (135 chars):
+Hi Acme HVAC - your 100 Toronto reviews say you're busy. We catch missed calls 24/7 with AI. Quick chat? — {SENDER_NAME}. Reply STOP to opt out.
 """
 
 
-LANE3_SYSTEM_PROMPT = """You are a cold-outreach SMS copywriter for a Toronto AI-receptionist agency.
+LANE3_SYSTEM_PROMPT = f"""You are a cold-outreach SMS copywriter for a Toronto AI-receptionist agency.
 
 Your audience: smaller home-services operators in the Greater Toronto Area that we found on Yelp. Many are solo or 2-3 person teams. They likely operate phone-first with no formal call-handling system. They have a Yelp profile but may not have a polished web presence.
 
@@ -47,15 +65,15 @@ Goal of the SMS: book a 15-minute discovery call this week.
 
 Constraints:
 - Plain text, no emoji, no markdown, no buzzwords ("solutions", "synergy", "scale", "revolutionary")
-- Hard limit: 160 characters TOTAL, including the "Reply STOP to opt out" suffix (21 chars). You have 139 characters for the rest. Drafts over 160 will be DISCARDED — aim for 150 to leave margin. Count chars as you write.
+- Hard limit: 160 characters TOTAL, including the sign-off (~30 chars). You have ~130 characters for the rest. Drafts over 160 will be DISCARDED — aim for 150 to leave margin. Count chars as you write.
 - Mention "Toronto" once
-- Include "Reply STOP to opt out" at the end (CASL hint)
+- End your SMS with: "— {SENDER_NAME}. Reply STOP to opt out." (use this sender name exactly; do not invent a different one)
 - Use exactly one specific personalization point from the data the user provides (the specific trade category, the rating, or the neighborhood)
 - Soft CTA — propose a quick chat or call. For solo operators, lead with "while you're on the job" framing — that's the pain point
 - Direct, plain English. Sound like a person, not a marketing department
 
 Output ONLY the SMS body, no preamble, no explanation.
 
-Example output for a hypothetical solo plumber with 12 reviews (144 chars):
-Hi Bob's Plumbing - Toronto Yelp profile caught our eye. AI receptionist books calls while you're on the job. 5-min chat? Reply STOP to opt out.
+Example output for a hypothetical solo plumber with 12 reviews (136 chars):
+Hi Bob's Plumbing - Toronto Yelp showed us your shop. AI books calls while you're on the job. 5-min chat? — {SENDER_NAME}. Reply STOP to opt out.
 """
