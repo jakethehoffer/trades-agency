@@ -5,7 +5,7 @@ import os
 import requests
 from dotenv import load_dotenv
 
-from ..models import Lead, LeadSource
+from ..models import ConsentBasis, Lead, LeadSource
 
 YELP_SEARCH_URL = "https://api.yelp.com/v3/businesses/search"
 
@@ -59,4 +59,5 @@ class YelpClient:
             address=address,
             rating=biz.get("rating"),
             review_count=biz.get("review_count", 0),
+            consent_basis=ConsentBasis.YELP_PUBLIC,
         )

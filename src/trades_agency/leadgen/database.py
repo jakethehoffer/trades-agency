@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from .models import Lead, LeadSource
+from .models import ConsentBasis, Lead, LeadSource
 
 # Canonical reply outcome values. Must match the CHECK constraint in
 # OUTREACH_REPLIES_SCHEMA and the click.Choice in outreach/cli.py.
@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS leads (
     hours_summary     TEXT,
     business_types    TEXT,
     photos_count      INTEGER,
-    canonical_lead_id TEXT
+    canonical_lead_id TEXT,
+    consent_basis     TEXT
 );
 """
 
@@ -37,13 +38,19 @@ MIGRATIONS = [
     "ALTER TABLE leads ADD COLUMN business_types TEXT",
     "ALTER TABLE leads ADD COLUMN photos_count INTEGER",
     "ALTER TABLE leads ADD COLUMN canonical_lead_id TEXT",
+    "ALTER TABLE leads ADD COLUMN consent_basis TEXT",
+    # Backfill from source for existing rows (idempotent via IS NULL guard)
+    "UPDATE leads SET consent_basis = 'google_places_public' "
+    "WHERE consent_basis IS NULL AND source = 'google_places'",
+    "UPDATE leads SET consent_basis = 'yelp_public' "
+    "WHERE consent_basis IS NULL AND source = 'yelp'",
 ]
 
 UPSERT = """
 INSERT INTO leads (place_id, name, category, city, source, phone, website, address, rating, review_count, fetched_at,
-                   hours_summary, business_types, photos_count, canonical_lead_id)
+                   hours_summary, business_types, photos_count, canonical_lead_id, consent_basis)
 VALUES (:place_id, :name, :category, :city, :source, :phone, :website, :address, :rating, :review_count, :fetched_at,
-        :hours_summary, :business_types, :photos_count, :canonical_lead_id)
+        :hours_summary, :business_types, :photos_count, :canonical_lead_id, :consent_basis)
 ON CONFLICT(place_id) DO UPDATE SET
     name = excluded.name,
     city = excluded.city,
@@ -57,7 +64,8 @@ ON CONFLICT(place_id) DO UPDATE SET
     hours_summary     = COALESCE(excluded.hours_summary,     leads.hours_summary),
     business_types    = COALESCE(excluded.business_types,    leads.business_types),
     photos_count      = COALESCE(excluded.photos_count,      leads.photos_count),
-    canonical_lead_id = COALESCE(excluded.canonical_lead_id, leads.canonical_lead_id);
+    canonical_lead_id = COALESCE(excluded.canonical_lead_id, leads.canonical_lead_id),
+    consent_basis     = COALESCE(excluded.consent_basis,     leads.consent_basis);
 """
 
 ENRICHMENT_SCHEMA = """
@@ -313,6 +321,9 @@ class LeadStore:
         params["business_types"] = (
             json.dumps(lead.business_types) if lead.business_types is not None else None
         )
+        params["consent_basis"] = (
+            lead.consent_basis.value if lead.consent_basis is not None else None
+        )
         self._conn.execute(UPSERT, params)
         self._conn.commit()
         return 1
@@ -336,6 +347,8 @@ class LeadStore:
         for row in cur.fetchall():
             bt_raw = row["business_types"]
             business_types = json.loads(bt_raw) if bt_raw is not None else None
+            consent_raw = row["consent_basis"] if "consent_basis" in row.keys() else None
+            consent_basis = ConsentBasis(consent_raw) if consent_raw else None
             yield Lead(
                 place_id=row["place_id"],
                 name=row["name"],
@@ -351,6 +364,7 @@ class LeadStore:
                 business_types=business_types,
                 photos_count=row["photos_count"],
                 canonical_lead_id=row["canonical_lead_id"],
+                consent_basis=consent_basis,
                 fetched_at=datetime.fromisoformat(row["fetched_at"]),
             )
 

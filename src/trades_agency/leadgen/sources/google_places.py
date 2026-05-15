@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import requests
 from dotenv import load_dotenv
 
-from ..models import Lead, LeadSource
+from ..models import ConsentBasis, Lead, LeadSource
 
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 PLACE_DETAILS_URL_TEMPLATE = "https://places.googleapis.com/v1/places/{place_id}"
@@ -86,6 +86,7 @@ class GooglePlacesClient:
             address=place.get("formattedAddress"),
             rating=place.get("rating"),
             review_count=place.get("userRatingCount", 0),
+            consent_basis=ConsentBasis.GOOGLE_PLACES_PUBLIC,
         )
 
     # ---- Place Details (new in Plan 2) ----------------------------------------

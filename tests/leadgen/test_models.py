@@ -128,3 +128,26 @@ def test_lead_has_canonical_lead_id_field_defaulting_to_none():
     assert lead.canonical_lead_id is None
     lead2 = lead.model_copy(update={"canonical_lead_id": "other-place-id"})
     assert lead2.canonical_lead_id == "other-place-id"
+
+
+def test_lead_accepts_consent_basis_enum():
+    """Lead model accepts and round-trips the ConsentBasis enum."""
+    from trades_agency.leadgen.models import Lead, LeadSource, ConsentBasis
+    lead = Lead(
+        place_id="p1",
+        name="Acme",
+        category="HVAC contractor",
+        city="Toronto",
+        source=LeadSource.GOOGLE_PLACES,
+        consent_basis=ConsentBasis.GOOGLE_PLACES_PUBLIC,
+    )
+    assert lead.consent_basis == ConsentBasis.GOOGLE_PLACES_PUBLIC
+    # Default is None
+    lead2 = Lead(
+        place_id="p2",
+        name="Beta",
+        category="Plumber",
+        city="Toronto",
+        source=LeadSource.MANUAL,
+    )
+    assert lead2.consent_basis is None

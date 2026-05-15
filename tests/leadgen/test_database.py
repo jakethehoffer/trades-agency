@@ -858,3 +858,56 @@ def test_outreach_stats_reply_rate_zero_when_no_sends(tmp_db_path: Path):
     assert stats["sent_total"] == 0
     assert stats["reply_rate"] == 0.0
     store.close()
+
+
+def test_consent_basis_persists(tmp_db_path: Path):
+    """A Lead with consent_basis round-trips through the DB."""
+    from trades_agency.leadgen.models import ConsentBasis
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1", consent_basis=ConsentBasis.GOOGLE_PLACES_PUBLIC))
+    row = store._conn.execute(
+        "SELECT consent_basis FROM leads WHERE place_id = ?", ("p1",)
+    ).fetchone()
+    assert row["consent_basis"] == "google_places_public"
+    # all() rehydrates the enum
+    leads = list(store.all())
+    assert leads[0].consent_basis == ConsentBasis.GOOGLE_PLACES_PUBLIC
+    store.close()
+
+
+def test_consent_basis_backfilled_from_source(tmp_db_path: Path):
+    """A pre-migration DB with google_places leads gets GOOGLE_PLACES_PUBLIC on open()."""
+    import sqlite3
+    # Pre-populate a database WITHOUT consent_basis column (simulates old schema)
+    conn = sqlite3.connect(tmp_db_path)
+    conn.execute(
+        "CREATE TABLE leads (place_id TEXT PRIMARY KEY, name TEXT, category TEXT, "
+        "city TEXT, source TEXT, phone TEXT, website TEXT, address TEXT, "
+        "rating REAL, review_count INTEGER NOT NULL DEFAULT 0, fetched_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "INSERT INTO leads (place_id, name, category, city, source, fetched_at) "
+        "VALUES ('p1', 'Acme', 'HVAC contractor', 'Toronto', 'google_places', "
+        "'2026-05-13T00:00:00')"
+    )
+    conn.execute(
+        "INSERT INTO leads (place_id, name, category, city, source, fetched_at) "
+        "VALUES ('p2', 'Beta', 'Plumber', 'Toronto', 'yelp', "
+        "'2026-05-13T00:00:00')"
+    )
+    conn.commit()
+    conn.close()
+
+    # Open via LeadStore — migration applies
+    store = LeadStore(tmp_db_path)
+    store.open()
+    row1 = store._conn.execute(
+        "SELECT consent_basis FROM leads WHERE place_id = ?", ("p1",)
+    ).fetchone()
+    row2 = store._conn.execute(
+        "SELECT consent_basis FROM leads WHERE place_id = ?", ("p2",)
+    ).fetchone()
+    assert row1["consent_basis"] == "google_places_public"
+    assert row2["consent_basis"] == "yelp_public"
+    store.close()

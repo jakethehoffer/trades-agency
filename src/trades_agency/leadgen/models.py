@@ -13,6 +13,18 @@ class LeadSource(str, Enum):
     MANUAL = "manual"
 
 
+class ConsentBasis(str, Enum):
+    """CASL audit basis for why a lead is in our outreach pool.
+
+    Used to answer "how did you get my number?" with a documented category.
+    Recorded once per lead at first ingest; not changed afterward.
+    """
+    GOOGLE_PLACES_PUBLIC = "google_places_public"
+    YELP_PUBLIC = "yelp_public"
+    REFERRAL = "referral"
+    MANUAL = "manual"
+
+
 class Lead(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -39,6 +51,11 @@ class Lead(BaseModel):
     # lead is a duplicate (e.g., Yelp profile of a business already in Google).
     # NULL when this lead IS the canonical (or hasn't been deduped yet).
     canonical_lead_id: str | None = None
+
+    # Plan 10 CASL audit field. Records why this lead joined our outreach pool.
+    # Populated by source clients at first ingest; None for legacy rows until
+    # backfill migration runs.
+    consent_basis: ConsentBasis | None = None
 
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
