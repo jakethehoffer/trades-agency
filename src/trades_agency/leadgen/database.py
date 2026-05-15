@@ -742,6 +742,8 @@ class LeadStore:
         for row in cur.fetchall():
             bt_raw = row["business_types"]
             business_types = json.loads(bt_raw) if bt_raw is not None else None
+            consent_raw = row["consent_basis"] if "consent_basis" in row.keys() else None
+            consent_basis = ConsentBasis(consent_raw) if consent_raw else None
             lead = Lead(
                 place_id=row["place_id"],
                 name=row["name"],
@@ -757,6 +759,7 @@ class LeadStore:
                 business_types=business_types,
                 photos_count=row["photos_count"],
                 canonical_lead_id=row["canonical_lead_id"],
+                consent_basis=consent_basis,
                 fetched_at=datetime.fromisoformat(row["fetched_at"]),
             )
             draft = {

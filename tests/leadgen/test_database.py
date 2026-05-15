@@ -781,6 +781,24 @@ def test_iter_pending_drafts_returns_lead_draft_score(tmp_db_path: Path):
     store.close()
 
 
+def test_iter_pending_drafts_rehydrates_consent_basis(tmp_db_path: Path):
+    """A pending lead with consent_basis set in DB must surface it via iter_pending_drafts."""
+    from trades_agency.leadgen.models import ConsentBasis
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1", consent_basis=ConsentBasis.GOOGLE_PLACES_PUBLIC))
+    store.upsert_score(
+        "p1", lane1_score=80, lane3_score=0,
+        lane="lane1", qualified=True, score=80,
+    )
+    store.upsert_outreach_draft("p1", lane="lane1", sms_body="x", model_id="m")
+    results = list(store.iter_pending_drafts(limit=1))
+    assert len(results) == 1
+    lead, _, _ = results[0]
+    assert lead.consent_basis == ConsentBasis.GOOGLE_PLACES_PUBLIC
+    store.close()
+
+
 def test_outreach_stats_empty_db_returns_zeros(tmp_db_path: Path):
     store = LeadStore(tmp_db_path)
     store.open()
