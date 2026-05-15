@@ -6,7 +6,7 @@ to amortize the system prompt across a batch.
 Public surface:
   - assemble_user_message(lead, enrichment, score_row) -> str
   - generate_sms_draft(lead, enrichment, score_row, *, client=None) -> str
-  - CLAUDE_MODEL, MAX_TOKENS, SMS_TARGET_MAX_CHARS, SMS_HARD_MAX_CHARS constants
+  - CLAUDE_MODEL, MAX_TOKENS, SMS_TARGET_MAX_CHARS, SMS_HARD_MAX_CHARS, CASL_SUFFIX constants
 """
 from __future__ import annotations
 
@@ -63,11 +63,11 @@ def _ensure_compliance(body: str, sender_name: str) -> str:
     stop_idx = lower_head.rfind("reply stop")
     if stop_idx >= 0:
         head = head[:stop_idx]
-    head = head.rstrip(" .,;:-")
+    head = head.rstrip(" .,;:-–")
 
     budget = SMS_HARD_MAX_CHARS - len(tail) - 1  # 1 for the space between head and tail
     head = head[:budget].rstrip()
-    return f"{head} {tail}"
+    return f"{head} {tail}" if head else tail
 
 
 def assemble_user_message(

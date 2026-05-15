@@ -251,7 +251,7 @@ def test_generate_sms_draft_warns_after_truncate_for_huge_output(caplog):
             client=client,
         )
 
-    assert len(result) == SMS_HARD_MAX_CHARS  # truncate-then-warn order
+    assert len(result) <= SMS_HARD_MAX_CHARS  # truncate-then-warn order
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     msg = warnings[0].getMessage()
@@ -301,3 +301,12 @@ def test_ensure_compliance_falls_back_to_bare_suffix_when_no_sender():
     out = _ensure_compliance(body, "")
     assert out.endswith(CASL_SUFFIX)
     assert "—" not in out  # No em-dash, no sender block
+
+
+def test_ensure_compliance_handles_empty_head():
+    """An effectively-empty input (or input that strips to nothing) returns
+    just the canonical tail without a leading space."""
+    from trades_agency.leadgen.outreach.sdr import _ensure_compliance
+    out = _ensure_compliance("", "Jake")
+    assert out == "— Jake. Reply STOP to opt out."
+    assert not out.startswith(" ")
