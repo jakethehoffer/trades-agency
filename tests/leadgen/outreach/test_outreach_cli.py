@@ -339,3 +339,5 @@ def test_stats_zero_state(tmp_path):
     assert result.exit_code == 0, result.output
     # No crash, prints "0" several times, prints "0%" or "0.0%" for reply rate
     assert "0" in result.output
+    # Verify the renamed label appears (guards against silent revert of the rename)
+    assert "Drafts pending:" in result.output
