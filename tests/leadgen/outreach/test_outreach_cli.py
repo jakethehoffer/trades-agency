@@ -317,6 +317,8 @@ def test_stats_renders_all_fields(tmp_path):
     assert "opted_out" in out
     # reply_rate as percentage: 3/7 = 42.857... so "42" or "43" should appear
     assert "42" in out or "43" in out
+    # Verify the renamed label appears (guards against silent revert of the rename)
+    assert "Drafts pending:" in result.output
 
 
 def test_stats_zero_state(tmp_path):

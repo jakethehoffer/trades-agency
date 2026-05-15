@@ -969,3 +969,27 @@ def test_outreach_stats_drafts_pending_excludes_sent_and_optouts(tmp_db_path: Pa
     # drafts_available key is gone
     assert "drafts_available" not in stats
     store.close()
+
+
+def test_outreach_stats_drafts_pending_excludes_scoreless_drafts(tmp_db_path: Path):
+    """A draft without a score row is invisible to outreach next AND should
+    therefore not count toward drafts_pending. Stats must match the queue."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # One lead with score AND draft -> pending
+    store.upsert(_lead("with_score"))
+    store.upsert_score(
+        "with_score", lane1_score=80, lane3_score=0,
+        lane="lane1", qualified=True, score=80,
+    )
+    store.upsert_outreach_draft("with_score", lane="lane1", sms_body="x", model_id="m")
+    # One lead with draft but NO score row -> must NOT count
+    store.upsert(_lead("no_score"))
+    store.upsert_outreach_draft("no_score", lane="lane1", sms_body="x", model_id="m")
+    stats = store.outreach_stats()
+    assert stats["drafts_pending"] == 1  # only with_score
+    # iter_pending_drafts agrees
+    queue = list(store.iter_pending_drafts(limit=10))
+    assert len(queue) == 1
+    assert queue[0][0].place_id == "with_score"
+    store.close()

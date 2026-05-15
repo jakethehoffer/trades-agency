@@ -801,7 +801,8 @@ class LeadStore:
 
         drafts_pending = self._conn.execute("""
             SELECT COUNT(*) AS n FROM lead_outreach_drafts d
-            LEFT JOIN lead_outreach_sends sends ON sends.place_id = d.place_id
+            JOIN lead_scores s                   ON s.place_id     = d.place_id
+            LEFT JOIN lead_outreach_sends sends  ON sends.place_id = d.place_id
             LEFT JOIN lead_optouts opt           ON opt.place_id   = d.place_id
             WHERE sends.place_id IS NULL AND opt.place_id IS NULL
         """).fetchone()["n"]
