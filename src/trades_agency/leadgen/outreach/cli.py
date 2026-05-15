@@ -177,7 +177,7 @@ def outreach_stats(db_path: Path) -> None:
         pct = int(round(s["reply_rate"] * 100))
         click.echo("Outreach stats")
         click.echo("--------------")
-        click.echo(f"Drafts available:   {s['drafts_available']}")
+        click.echo(f"Drafts pending:     {s['drafts_pending']}")
         click.echo(
             f"Sent:               {s['sent_total']}  "
             f"({s['sent_lane1']} lane1, {s['sent_lane3']} lane3)"

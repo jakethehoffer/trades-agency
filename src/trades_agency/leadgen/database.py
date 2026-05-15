@@ -799,9 +799,12 @@ class LeadStore:
         """Aggregate counts for the outreach dashboard."""
         assert self._conn is not None, "open() first"
 
-        drafts_available = self._conn.execute(
-            "SELECT COUNT(*) AS n FROM lead_outreach_drafts"
-        ).fetchone()["n"]
+        drafts_pending = self._conn.execute("""
+            SELECT COUNT(*) AS n FROM lead_outreach_drafts d
+            LEFT JOIN lead_outreach_sends sends ON sends.place_id = d.place_id
+            LEFT JOIN lead_optouts opt           ON opt.place_id   = d.place_id
+            WHERE sends.place_id IS NULL AND opt.place_id IS NULL
+        """).fetchone()["n"]
 
         # sent_total comes from the authoritative sends table so that sends to
         # leads without a score row (e.g. manual mark-sent before scoring) still
@@ -846,7 +849,7 @@ class LeadStore:
         reply_rate = (replies_total / sent_total) if sent_total > 0 else 0.0
 
         return {
-            "drafts_available":     drafts_available,
+            "drafts_pending":       drafts_pending,
             "sent_total":           sent_total,
             "sent_lane1":           sent_lane1,
             "sent_lane3":           sent_lane3,

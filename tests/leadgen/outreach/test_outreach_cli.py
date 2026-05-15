@@ -291,7 +291,7 @@ def test_stats_renders_all_fields(tmp_path):
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
         store_inst.outreach_stats.return_value = {
-            "drafts_available": 12,
+            "drafts_pending":   12,
             "sent_total":       7,
             "sent_lane1":       5,
             "sent_lane3":       2,
@@ -309,7 +309,8 @@ def test_stats_renders_all_fields(tmp_path):
 
     assert result.exit_code == 0, result.output
     out = result.output
-    assert "12" in out          # drafts_available
+    assert "Drafts pending:" in out
+    assert "12" in out          # drafts_pending
     assert "7" in out           # sent_total
     assert "5 lane1" in out or "lane1: 5" in out.lower() or "5" in out
     assert "interested" in out
@@ -324,7 +325,7 @@ def test_stats_zero_state(tmp_path):
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
         store_inst = MockStore.return_value
         store_inst.outreach_stats.return_value = {
-            "drafts_available": 0,
+            "drafts_pending": 0,
             "sent_total": 0, "sent_lane1": 0, "sent_lane3": 0,
             "replies_total": 0,
             "replies_by_outcome": {

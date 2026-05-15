@@ -804,7 +804,7 @@ def test_outreach_stats_empty_db_returns_zeros(tmp_db_path: Path):
     store.open()
     stats = store.outreach_stats()
     assert stats == {
-        "drafts_available": 0,
+        "drafts_pending": 0,
         "sent_total": 0,
         "sent_lane1": 0,
         "sent_lane3": 0,
@@ -836,7 +836,7 @@ def test_outreach_stats_counts_correctly(tmp_db_path: Path):
     store.log_reply("a", outcome="interested")
 
     stats = store.outreach_stats()
-    assert stats["drafts_available"] == 3
+    assert stats["drafts_pending"] == 1  # only 'b' has no send recorded
     assert stats["sent_total"] == 2
     assert stats["sent_lane1"] == 1
     assert stats["sent_lane3"] == 1
@@ -947,4 +947,25 @@ def test_consent_basis_backfilled_from_source(tmp_db_path: Path):
     ).fetchone()
     assert row1["consent_basis"] == "google_places_public"
     assert row2["consent_basis"] == "yelp_public"
+    store.close()
+
+
+def test_outreach_stats_drafts_pending_excludes_sent_and_optouts(tmp_db_path: Path):
+    """drafts_pending counts cached drafts MINUS sent MINUS opted-out."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Three drafts: one pending, one sent, one opted-out
+    for pid in ("a", "b", "c"):
+        store.upsert(_lead(pid))
+        store.upsert_score(
+            pid, lane1_score=80, lane3_score=0,
+            lane="lane1", qualified=True, score=80,
+        )
+        store.upsert_outreach_draft(pid, lane="lane1", sms_body="x", model_id="m")
+    store.mark_sent("b", sent_via="manual_sms", sms_body_used="x")
+    store.mark_optout("c")
+    stats = store.outreach_stats()
+    assert stats["drafts_pending"] == 1
+    # drafts_available key is gone
+    assert "drafts_available" not in stats
     store.close()
