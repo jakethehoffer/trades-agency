@@ -88,14 +88,15 @@ def _mock_anthropic_response(text: str) -> MagicMock:
 
 def test_generate_sms_draft_routes_lane1_to_lane1_prompt():
     lead = _lead()
+    compliant = "Hi Acme HVAC - Toronto SMS — Jake. Reply STOP to opt out."
     client = MagicMock()
-    client.messages.create.return_value = _mock_anthropic_response("Hi Acme HVAC - Toronto SMS")
+    client.messages.create.return_value = _mock_anthropic_response(compliant)
     result = generate_sms_draft(
         lead, enrichment=None,
         score_row={"lane": "lane1", "score": 85},
         client=client,
     )
-    assert result == "Hi Acme HVAC - Toronto SMS"
+    assert result == compliant
     # Verify the system prompt is the Lane 1 variant
     call_kwargs = client.messages.create.call_args.kwargs
     from trades_agency.leadgen.outreach.prompts import LANE1_SYSTEM_PROMPT
@@ -188,7 +189,9 @@ def test_generate_sms_draft_warns_when_body_exceeds_160(caplog):
     """A body >160 chars must log a WARNING at the leadgen logger; the body
     is returned unchanged (subject only to the existing 320-char truncate)."""
     lead = _lead()
-    over_budget = "Hi " + ("x" * 197) + " Reply STOP"  # 211 chars
+    # Already compliant: ends with canonical tail so the compliance builder's
+    # fast path preserves length, and total stays >160 to trigger the warning.
+    over_budget = "x" * 180 + " — Jake. Reply STOP to opt out."
     assert len(over_budget) > SMS_TARGET_MAX_CHARS
     client = MagicMock()
     client.messages.create.return_value = _mock_anthropic_response(over_budget)
@@ -208,7 +211,7 @@ def test_generate_sms_draft_warns_when_body_exceeds_160(caplog):
     )
     msg = warnings[0].getMessage()
     assert "exceeds 160-char target" in msg
-    assert "211" in msg  # the char count
+    assert str(len(over_budget)) in msg  # the char count
     assert lead.place_id in msg
     assert "lane1" in msg
 
@@ -216,7 +219,8 @@ def test_generate_sms_draft_warns_when_body_exceeds_160(caplog):
 def test_generate_sms_draft_does_not_warn_under_160(caplog):
     """A body <=160 chars must not log any warning."""
     lead = _lead()
-    under_budget = "Hi Acme - short msg. Reply STOP to opt out."  # 43 chars
+    # Already compliant so the compliance builder's fast path keeps length stable.
+    under_budget = "Hi Acme - short msg — Jake. Reply STOP to opt out."
     assert len(under_budget) <= SMS_TARGET_MAX_CHARS
     client = MagicMock()
     client.messages.create.return_value = _mock_anthropic_response(under_budget)
@@ -252,3 +256,48 @@ def test_generate_sms_draft_warns_after_truncate_for_huge_output(caplog):
     assert len(warnings) == 1
     msg = warnings[0].getMessage()
     assert "320" in msg  # the truncated length, not 500
+
+
+def test_ensure_compliance_passes_through_compliant_body():
+    """A body already ending with canonical tail and ≤320 chars is unchanged."""
+    from trades_agency.leadgen.outreach.sdr import _ensure_compliance
+    body = "Hi Acme - 100 reviews. Chat? — Jake. Reply STOP to opt out."
+    assert _ensure_compliance(body, "Jake") == body
+
+
+def test_ensure_compliance_appends_tail_when_missing():
+    """A body missing the canonical tail gets it appended."""
+    from trades_agency.leadgen.outreach.sdr import _ensure_compliance
+    body = "Hi Acme - 100 reviews. Chat?"
+    out = _ensure_compliance(body, "Jake")
+    assert out.endswith("— Jake. Reply STOP to opt out.")
+    assert "Hi Acme" in out
+
+
+def test_ensure_compliance_truncates_head_when_over_320():
+    """A 400-char body gets its head truncated and the canonical tail re-attached."""
+    from trades_agency.leadgen.outreach.sdr import (
+        _ensure_compliance, SMS_HARD_MAX_CHARS,
+    )
+    huge = "x" * 400 + " — Jake. Reply STOP to opt out."
+    out = _ensure_compliance(huge, "Jake")
+    assert len(out) <= SMS_HARD_MAX_CHARS
+    assert out.endswith("— Jake. Reply STOP to opt out.")
+
+
+def test_ensure_compliance_replaces_wrong_sender():
+    """A body with the wrong sender name has it replaced with the configured one."""
+    from trades_agency.leadgen.outreach.sdr import _ensure_compliance
+    body = "Hi Acme - chat? — Bob. Reply STOP to opt out."
+    out = _ensure_compliance(body, "Jake")
+    assert "Bob" not in out
+    assert out.endswith("— Jake. Reply STOP to opt out.")
+
+
+def test_ensure_compliance_falls_back_to_bare_suffix_when_no_sender():
+    """An empty sender name produces a body ending with just 'Reply STOP to opt out.'"""
+    from trades_agency.leadgen.outreach.sdr import _ensure_compliance, CASL_SUFFIX
+    body = "Hi Acme - chat?"
+    out = _ensure_compliance(body, "")
+    assert out.endswith(CASL_SUFFIX)
+    assert "—" not in out  # No em-dash, no sender block

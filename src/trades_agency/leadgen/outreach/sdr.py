@@ -16,7 +16,7 @@ from anthropic import Anthropic
 from dotenv import load_dotenv
 
 from ..models import Lead
-from .prompts import LANE1_SYSTEM_PROMPT, LANE3_SYSTEM_PROMPT
+from .prompts import LANE1_SYSTEM_PROMPT, LANE3_SYSTEM_PROMPT, SENDER_NAME
 
 # Load .env so ANTHROPIC_API_KEY reaches os.environ before Anthropic() reads it.
 # Matches the pattern used by sources/google_places.py and sources/yelp.py.
@@ -29,8 +29,45 @@ CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 MAX_TOKENS = 200
 SMS_TARGET_MAX_CHARS = 160
 SMS_HARD_MAX_CHARS = 320
+CASL_SUFFIX = "Reply STOP to opt out."
 
 _log = logging.getLogger("leadgen")
+
+
+def _ensure_compliance(body: str, sender_name: str) -> str:
+    """Guarantee `body` ends with the CASL-compliant tail and is ≤ SMS_HARD_MAX_CHARS.
+
+    Canonical tail:
+      - With sender:    "— {sender_name}. Reply STOP to opt out."
+      - Without sender: "Reply STOP to opt out."
+
+    Fast path: if body already ends with the canonical tail (case-insensitive)
+    AND len(body) ≤ SMS_HARD_MAX_CHARS, returns body unchanged.
+
+    Otherwise: strips any partial/wrong sender or STOP fragment, truncates
+    head to fit, and appends the canonical tail.
+    """
+    body = body.rstrip()
+    tail = f"— {sender_name}. {CASL_SUFFIX}" if sender_name else CASL_SUFFIX
+
+    # Fast path: already compliant and within length budget
+    if body.lower().endswith(tail.lower()) and len(body) <= SMS_HARD_MAX_CHARS:
+        return body
+
+    # Strip any partial sender block (last em-dash onward) and any partial
+    # "Reply STOP..." fragment from the end. Then truncate head to fit.
+    head = body
+    if "—" in head:
+        head = head[: head.rindex("—")]
+    lower_head = head.lower()
+    stop_idx = lower_head.rfind("reply stop")
+    if stop_idx >= 0:
+        head = head[:stop_idx]
+    head = head.rstrip(" .,;:-")
+
+    budget = SMS_HARD_MAX_CHARS - len(tail) - 1  # 1 for the space between head and tail
+    head = head[:budget].rstrip()
+    return f"{head} {tail}"
 
 
 def assemble_user_message(
@@ -108,6 +145,7 @@ def generate_sms_draft(
     body = response.content[0].text.strip()
     if len(body) > SMS_HARD_MAX_CHARS:
         body = body[:SMS_HARD_MAX_CHARS]
+    body = _ensure_compliance(body, SENDER_NAME)
     if len(body) > SMS_TARGET_MAX_CHARS:
         _log.warning(
             "SMS draft exceeds 160-char target: %d chars for %s (lane=%s)",
