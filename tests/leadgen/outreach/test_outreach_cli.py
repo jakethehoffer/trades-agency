@@ -350,6 +350,7 @@ def test_mark_sent_compliance_error_exits_1_cleanly(tmp_path):
     catches it, prints a helpful message to stderr, and exits 1 without
     a Python traceback."""
     from trades_agency.leadgen.database import ComplianceError
+    # Click 8.2+ always separates stderr; older signature used mix_stderr=False.
     runner = CliRunner()
     db = tmp_path / "leads.db"
     with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
@@ -370,6 +371,9 @@ def test_mark_sent_compliance_error_exits_1_cleanly(tmp_path):
             "outreach", "mark-sent", "p1", "--db", str(db),
         ])
     assert result.exit_code == 1
-    assert "COMPLIANCE" in result.output
-    assert "regenerate" in result.output.lower()
+    # COMPLIANCE message must be on stderr specifically (not stdout)
+    assert "COMPLIANCE" in result.stderr
+    assert "regenerate" in result.stderr.lower()
+    # No Python traceback anywhere
     assert "Traceback" not in result.output
+    assert "Traceback" not in result.stderr

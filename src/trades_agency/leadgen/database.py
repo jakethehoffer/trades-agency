@@ -645,10 +645,14 @@ class LeadStore:
         assert self._conn is not None, "open() first"
         sender_name = os.environ.get("OUTREACH_SENDER_NAME", "").strip()
         if not is_compliant(sms_body_used, sender_name):
+            tail_desc = (
+                f"— {sender_name}. Reply STOP to opt out."
+                if sender_name
+                else "Reply STOP to opt out."
+            )
             raise ComplianceError(
                 f"Refusing to record send for {place_id}: body does not end "
-                f"with canonical CASL tail '— {sender_name or '...'}. "
-                f"Reply STOP to opt out.'. Run "
+                f"with canonical CASL tail '{tail_desc}'. Run "
                 f"`python -m trades_agency.leadgen draft --regenerate` to "
                 f"refresh the draft."
             )
