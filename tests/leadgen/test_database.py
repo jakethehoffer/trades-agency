@@ -819,7 +819,8 @@ def test_outreach_stats_empty_db_returns_zeros(tmp_db_path: Path):
         "sent_total": 0,
         "sent_lane1": 0,
         "sent_lane3": 0,
-        "replies_total": 0,
+        "reply_messages_total": 0,
+        "leads_replied": 0,
         "replies_by_outcome": {
             "interested": 0,
             "not_interested": 0,
@@ -827,7 +828,7 @@ def test_outreach_stats_empty_db_returns_zeros(tmp_db_path: Path):
             "unclear": 0,
         },
         "optouts_total": 0,
-        "reply_rate": 0.0,
+        "lead_reply_rate": 0.0,
     }
     store.close()
 
@@ -852,12 +853,13 @@ def test_outreach_stats_counts_correctly(tmp_db_path: Path, monkeypatch):
     assert stats["sent_total"] == 2
     assert stats["sent_lane1"] == 1
     assert stats["sent_lane3"] == 1
-    assert stats["replies_total"] == 1
+    assert stats["reply_messages_total"] == 1
+    assert stats["leads_replied"] == 1
     assert stats["replies_by_outcome"]["interested"] == 1
     assert stats["replies_by_outcome"]["not_interested"] == 0
     assert stats["optouts_total"] == 0
-    # reply_rate = replies_total / sent_total = 1/2 = 0.5
-    assert stats["reply_rate"] == 0.5
+    # 1 lead replied / 2 sent = 0.5
+    assert stats["lead_reply_rate"] == 0.5
     store.close()
 
 
@@ -887,7 +889,7 @@ def test_outreach_stats_reply_rate_zero_when_no_sends(tmp_db_path: Path):
     store.upsert_outreach_draft("p1", lane="lane1", sms_body="x", model_id="m")
     stats = store.outreach_stats()
     assert stats["sent_total"] == 0
-    assert stats["reply_rate"] == 0.0
+    assert stats["lead_reply_rate"] == 0.0
     store.close()
 
 
@@ -1063,4 +1065,53 @@ def test_mark_sent_force_does_not_bypass_compliance(
             sms_body_used="Bad body, no tail",
             force=True,
         )
+    store.close()
+
+
+def test_outreach_stats_returns_leads_replied_distinct(
+    tmp_db_path: Path, monkeypatch
+):
+    """leads_replied counts DISTINCT place_ids in lead_outreach_replies,
+    not total reply rows. lead_reply_rate = leads_replied / sent_total."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
+    store = LeadStore(tmp_db_path)
+    store.open()
+    # Two leads sent, scored, with drafts
+    for pid in ("a", "b"):
+        store.upsert(_lead(pid))
+        store.upsert_score(
+            pid, lane1_score=80, lane3_score=0,
+            lane="lane1", qualified=True, score=80,
+        )
+        store.upsert_outreach_draft(
+            pid, lane="lane1", sms_body="x", model_id="m"
+        )
+        store.mark_sent(
+            pid, sent_via="manual_sms",
+            sms_body_used=f"Hi {pid} - chat? — Jake. Reply STOP to opt out.",
+        )
+    # Lead 'a' replies TWICE (unclear then opted_out, like LB Heating did)
+    store.log_reply("a", outcome="unclear", body="will get back")
+    store.log_reply("a", outcome="opted_out", body="STOP")
+    # Lead 'b' replies once
+    store.log_reply("b", outcome="not_interested", body="not interested")
+
+    stats = store.outreach_stats()
+    assert stats["reply_messages_total"] == 3
+    assert stats["leads_replied"] == 2
+    assert stats["lead_reply_rate"] == 1.0  # 2 leads replied / 2 sent
+    # Old keys must be gone
+    assert "replies_total" not in stats
+    assert "reply_rate" not in stats
+    store.close()
+
+
+def test_outreach_stats_lead_reply_rate_zero_when_no_sends(tmp_db_path: Path):
+    """No division by zero when sent_total is 0."""
+    store = LeadStore(tmp_db_path)
+    store.open()
+    stats = store.outreach_stats()
+    assert stats["lead_reply_rate"] == 0.0
+    assert stats["leads_replied"] == 0
+    assert stats["reply_messages_total"] == 0
     store.close()

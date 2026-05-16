@@ -874,21 +874,28 @@ class LeadStore:
         ).fetchall():
             if row["outcome"] in reply_counts:
                 reply_counts[row["outcome"]] = row["n"]
-        replies_total = sum(reply_counts.values())
+        reply_messages_total = sum(reply_counts.values())
+
+        leads_replied = self._conn.execute(
+            "SELECT COUNT(DISTINCT place_id) AS n FROM lead_outreach_replies"
+        ).fetchone()["n"]
 
         optouts_total = self._conn.execute(
             "SELECT COUNT(*) AS n FROM lead_optouts"
         ).fetchone()["n"]
 
-        reply_rate = (replies_total / sent_total) if sent_total > 0 else 0.0
+        lead_reply_rate = (
+            leads_replied / sent_total
+        ) if sent_total > 0 else 0.0
 
         return {
-            "drafts_pending":       drafts_pending,
-            "sent_total":           sent_total,
-            "sent_lane1":           sent_lane1,
-            "sent_lane3":           sent_lane3,
-            "replies_total":        replies_total,
-            "replies_by_outcome":   reply_counts,
-            "optouts_total":        optouts_total,
-            "reply_rate":           reply_rate,
+            "drafts_pending":         drafts_pending,
+            "sent_total":             sent_total,
+            "sent_lane1":             sent_lane1,
+            "sent_lane3":             sent_lane3,
+            "reply_messages_total":   reply_messages_total,
+            "leads_replied":          leads_replied,
+            "replies_by_outcome":     reply_counts,
+            "optouts_total":          optouts_total,
+            "lead_reply_rate":        lead_reply_rate,
         }

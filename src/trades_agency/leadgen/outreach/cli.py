@@ -178,7 +178,7 @@ def outreach_stats(db_path: Path) -> None:
     store.open()
     try:
         s = store.outreach_stats()
-        pct = int(round(s["reply_rate"] * 100))
+        pct = int(round(s["lead_reply_rate"] * 100))
         click.echo("Outreach stats")
         click.echo("--------------")
         click.echo(f"Drafts pending:     {s['drafts_pending']}")
@@ -186,7 +186,14 @@ def outreach_stats(db_path: Path) -> None:
             f"Sent:               {s['sent_total']}  "
             f"({s['sent_lane1']} lane1, {s['sent_lane3']} lane3)"
         )
-        click.echo(f"Replies received:   {s['replies_total']}  ({pct}% reply rate)")
+        click.echo(
+            f"Leads replied:      {s['leads_replied']}  "
+            f"({pct}% lead reply rate)"
+        )
+        click.echo(
+            f"Reply messages:     {s['reply_messages_total']}  "
+            f"(across {s['leads_replied']} unique leads)"
+        )
         rbo = s["replies_by_outcome"]
         click.echo(f"  interested:       {rbo['interested']}")
         click.echo(f"  not_interested:   {rbo['not_interested']}")
