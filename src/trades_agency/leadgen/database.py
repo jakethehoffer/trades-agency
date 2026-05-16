@@ -643,6 +643,9 @@ class LeadStore:
         the compliance check.
         """
         assert self._conn is not None, "open() first"
+        # Read env at call time (not module load) so tests can monkeypatch.setenv
+        # without needing module reload. Different from prompts.py SENDER_NAME
+        # which is captured at first import for prompt template interpolation.
         sender_name = os.environ.get("OUTREACH_SENDER_NAME", "").strip()
         if not is_compliant(sms_body_used, sender_name):
             tail_desc = (
