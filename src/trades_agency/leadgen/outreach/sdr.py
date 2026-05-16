@@ -6,6 +6,7 @@ to amortize the system prompt across a batch.
 Public surface:
   - assemble_user_message(lead, enrichment, score_row) -> str
   - generate_sms_draft(lead, enrichment, score_row, *, client=None) -> str
+  - is_compliant(body, sender_name) -> bool
   - CLAUDE_MODEL, MAX_TOKENS, SMS_TARGET_MAX_CHARS, SMS_HARD_MAX_CHARS, CASL_SUFFIX constants
 """
 from __future__ import annotations
@@ -34,6 +35,19 @@ CASL_SUFFIX = "Reply STOP to opt out."
 _log = logging.getLogger("leadgen")
 
 
+def is_compliant(body: str, sender_name: str) -> bool:
+    """True if `body` ends with the canonical CASL-compliant tail.
+
+    Canonical tail:
+      - With sender:    "— {sender_name}. Reply STOP to opt out."
+      - Without sender: "Reply STOP to opt out."  (fallback for empty sender)
+
+    Case-insensitive on the tail; tolerant of trailing whitespace.
+    """
+    tail = f"— {sender_name}. {CASL_SUFFIX}" if sender_name else CASL_SUFFIX
+    return body.rstrip().lower().endswith(tail.lower())
+
+
 def _ensure_compliance(body: str, sender_name: str) -> str:
     """Guarantee `body` ends with the CASL-compliant tail and is ≤ SMS_HARD_MAX_CHARS.
 
@@ -51,7 +65,7 @@ def _ensure_compliance(body: str, sender_name: str) -> str:
     tail = f"— {sender_name}. {CASL_SUFFIX}" if sender_name else CASL_SUFFIX
 
     # Fast path: already compliant and within length budget
-    if body.lower().endswith(tail.lower()) and len(body) <= SMS_HARD_MAX_CHARS:
+    if is_compliant(body, sender_name) and len(body) <= SMS_HARD_MAX_CHARS:
         return body
 
     # Strip any partial sender block (last em-dash onward) and any partial

@@ -343,3 +343,33 @@ def test_stats_zero_state(tmp_path):
     assert "0" in result.output
     # Verify the renamed label appears (guards against silent revert of the rename)
     assert "Drafts pending:" in result.output
+
+
+def test_mark_sent_compliance_error_exits_1_cleanly(tmp_path):
+    """A non-compliant body raises ComplianceError at the DB layer; the CLI
+    catches it, prints a helpful message to stderr, and exits 1 without
+    a Python traceback."""
+    from trades_agency.leadgen.database import ComplianceError
+    runner = CliRunner()
+    db = tmp_path / "leads.db"
+    with patch("trades_agency.leadgen.outreach.cli.LeadStore") as MockStore:
+        store_inst = MockStore.return_value
+        store_inst.lead_exists.return_value = True
+        store_inst.get_outreach_draft.return_value = {
+            "place_id": "p1", "lane": "lane1",
+            "sms_body": "body without canonical tail",
+            "model_id": "m", "generated_at": "x",
+        }
+        store_inst.mark_sent.side_effect = ComplianceError(
+            "Refusing to record send for p1: body does not end with "
+            "canonical CASL tail '— Jake. Reply STOP to opt out.'. Run "
+            "`python -m trades_agency.leadgen draft --regenerate` to "
+            "refresh the draft."
+        )
+        result = runner.invoke(cli, [
+            "outreach", "mark-sent", "p1", "--db", str(db),
+        ])
+    assert result.exit_code == 1
+    assert "COMPLIANCE" in result.output
+    assert "regenerate" in result.output.lower()
+    assert "Traceback" not in result.output

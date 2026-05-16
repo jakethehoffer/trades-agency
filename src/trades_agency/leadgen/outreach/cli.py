@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from ..database import REPLY_OUTCOMES, LeadStore
+from ..database import REPLY_OUTCOMES, ComplianceError, LeadStore
 
 DEFAULT_DB = Path("data/leads.db")
 
@@ -91,13 +91,17 @@ def outreach_mark_sent(
                     )
                     continue
                 body_to_use = draft["sms_body"]
-            inserted = store.mark_sent(
-                pid,
-                sent_via=sent_via,
-                sms_body_used=body_to_use,
-                sender_note=sender_note,
-                force=force,
-            )
+            try:
+                inserted = store.mark_sent(
+                    pid,
+                    sent_via=sent_via,
+                    sms_body_used=body_to_use,
+                    sender_note=sender_note,
+                    force=force,
+                )
+            except ComplianceError as exc:
+                click.echo(f"COMPLIANCE: {exc}", err=True)
+                raise click.exceptions.Exit(1)
             if inserted:
                 click.echo(f"Marked sent: {pid}")
             else:

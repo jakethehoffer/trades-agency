@@ -310,3 +310,20 @@ def test_ensure_compliance_handles_empty_head():
     out = _ensure_compliance("", "Jake")
     assert out == "— Jake. Reply STOP to opt out."
     assert not out.startswith(" ")
+
+
+def test_is_compliant_returns_true_for_canonical_tail():
+    """A body ending with '— {sender}. Reply STOP to opt out.' is compliant."""
+    from trades_agency.leadgen.outreach.sdr import is_compliant
+    body = "Hi Acme - quick chat? — Jake. Reply STOP to opt out."
+    assert is_compliant(body, "Jake") is True
+
+
+def test_is_compliant_returns_false_for_missing_sender():
+    """A body without the sender block fails compliance against a named sender,
+    but passes compliance against empty sender (bare-suffix fallback)."""
+    from trades_agency.leadgen.outreach.sdr import is_compliant
+    body = "Hi Acme - chat? Reply STOP to opt out."  # bare suffix, no sender
+    assert is_compliant(body, "Jake") is False
+    # Same body IS compliant when sender_name is empty (legacy/fallback)
+    assert is_compliant(body, "") is True

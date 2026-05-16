@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
 from .models import ConsentBasis, Lead, LeadSource
+from .outreach.sdr import is_compliant
 
 _log = logging.getLogger("leadgen")
 
@@ -272,6 +274,15 @@ ON CONFLICT(place_id) DO UPDATE SET
     opted_out_at = excluded.opted_out_at,
     source       = excluded.source;
 """
+
+
+class ComplianceError(Exception):
+    """Raised when an outbound SMS body fails CASL-compliance check.
+
+    The body must end with the canonical tail:
+      - With sender:    "— {sender}. Reply STOP to opt out."
+      - Without sender: "Reply STOP to opt out."
+    """
 
 
 def _apply_migrations(conn: sqlite3.Connection) -> None:
@@ -624,8 +635,23 @@ class LeadStore:
         force: bool = False,
     ) -> bool:
         """Record a manual send. Returns True if a row was written, False if
-        a prior send existed and force=False (skipped, no write)."""
+        a prior send existed and force=False (skipped, no write).
+
+        Raises ComplianceError if sms_body_used does not end with the
+        canonical CASL tail. Use `draft --regenerate` to refresh stale drafts.
+        Note: --force overwrites an existing send row but does NOT bypass
+        the compliance check.
+        """
         assert self._conn is not None, "open() first"
+        sender_name = os.environ.get("OUTREACH_SENDER_NAME", "").strip()
+        if not is_compliant(sms_body_used, sender_name):
+            raise ComplianceError(
+                f"Refusing to record send for {place_id}: body does not end "
+                f"with canonical CASL tail '— {sender_name or '...'}. "
+                f"Reply STOP to opt out.'. Run "
+                f"`python -m trades_agency.leadgen draft --regenerate` to "
+                f"refresh the draft."
+            )
         if not force:
             existing = self._conn.execute(
                 "SELECT 1 FROM lead_outreach_sends WHERE place_id = ?",

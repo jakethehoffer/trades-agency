@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from trades_agency.leadgen.database import LeadStore
 from trades_agency.leadgen.models import Lead, LeadSource
 
@@ -542,49 +544,57 @@ def test_outreach_open_is_idempotent(tmp_db_path: Path):
     store2.close()
 
 
-def test_mark_sent_inserts_new_row(tmp_db_path: Path):
+def test_mark_sent_inserts_new_row(tmp_db_path: Path, monkeypatch):
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     store.upsert(_lead("p1"))
+    body = "hello body — Jake. Reply STOP to opt out."
     inserted = store.mark_sent(
-        "p1", sent_via="manual_sms", sms_body_used="hello body",
+        "p1", sent_via="manual_sms", sms_body_used=body,
     )
     assert inserted is True
     row = store.get_send("p1")
     assert row is not None
     assert row["place_id"] == "p1"
     assert row["sent_via"] == "manual_sms"
-    assert row["sms_body_used"] == "hello body"
+    assert row["sms_body_used"] == body
     assert row["sender_note"] is None
     assert row["sent_at"]  # ISO-8601 string
     store.close()
 
 
-def test_mark_sent_skips_existing_without_force(tmp_db_path: Path):
+def test_mark_sent_skips_existing_without_force(tmp_db_path: Path, monkeypatch):
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     store.upsert(_lead("p1"))
-    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="first")
-    inserted = store.mark_sent("p1", sent_via="imessage", sms_body_used="second")
+    first_body = "first — Jake. Reply STOP to opt out."
+    second_body = "second — Jake. Reply STOP to opt out."
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used=first_body)
+    inserted = store.mark_sent("p1", sent_via="imessage", sms_body_used=second_body)
     assert inserted is False
     row = store.get_send("p1")
     assert row["sent_via"] == "manual_sms"  # unchanged
-    assert row["sms_body_used"] == "first"  # unchanged
+    assert row["sms_body_used"] == first_body  # unchanged
     store.close()
 
 
-def test_mark_sent_overwrites_with_force(tmp_db_path: Path):
+def test_mark_sent_overwrites_with_force(tmp_db_path: Path, monkeypatch):
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     store.upsert(_lead("p1"))
-    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="first")
+    first_body = "first — Jake. Reply STOP to opt out."
+    second_body = "second — Jake. Reply STOP to opt out."
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used=first_body)
     inserted = store.mark_sent(
-        "p1", sent_via="imessage", sms_body_used="second", force=True,
+        "p1", sent_via="imessage", sms_body_used=second_body, force=True,
     )
     assert inserted is True
     row = store.get_send("p1")
     assert row["sent_via"] == "imessage"
-    assert row["sms_body_used"] == "second"
+    assert row["sms_body_used"] == second_body
     store.close()
 
 
@@ -691,8 +701,9 @@ def test_is_optout_returns_false_when_missing(tmp_db_path: Path):
     store.close()
 
 
-def test_iter_pending_drafts_returns_eligible_leads(tmp_db_path: Path):
+def test_iter_pending_drafts_returns_eligible_leads(tmp_db_path: Path, monkeypatch):
     """Only leads with a draft AND no send AND no opt-out are returned."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     # p1: has draft, eligible
@@ -705,7 +716,7 @@ def test_iter_pending_drafts_returns_eligible_leads(tmp_db_path: Path):
     store.upsert_score("p2", lane1_score=80, lane3_score=0,
                        lane="lane1", qualified=True, score=80)
     store.upsert_outreach_draft("p2", lane="lane1", sms_body="hi", model_id="m")
-    store.mark_sent("p2", sent_via="manual_sms", sms_body_used="hi")
+    store.mark_sent("p2", sent_via="manual_sms", sms_body_used="hi — Jake. Reply STOP to opt out.")
     # p3: has draft but opted out
     store.upsert(_lead("p3", name="Gamma"))
     store.upsert_score("p3", lane1_score=80, lane3_score=0,
@@ -821,7 +832,8 @@ def test_outreach_stats_empty_db_returns_zeros(tmp_db_path: Path):
     store.close()
 
 
-def test_outreach_stats_counts_correctly(tmp_db_path: Path):
+def test_outreach_stats_counts_correctly(tmp_db_path: Path, monkeypatch):
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     # Two lane1 + one lane3 lead, all with drafts; send to 2 of them; 1 reply
@@ -831,8 +843,8 @@ def test_outreach_stats_counts_correctly(tmp_db_path: Path):
                            lane3_score=(80 if lane=="lane3" else 0),
                            lane=lane, qualified=True, score=80)
         store.upsert_outreach_draft(pid, lane=lane, sms_body="x", model_id="m")
-    store.mark_sent("a", sent_via="manual_sms", sms_body_used="x")
-    store.mark_sent("c", sent_via="manual_sms", sms_body_used="x")
+    store.mark_sent("a", sent_via="manual_sms", sms_body_used="x — Jake. Reply STOP to opt out.")
+    store.mark_sent("c", sent_via="manual_sms", sms_body_used="x — Jake. Reply STOP to opt out.")
     store.log_reply("a", outcome="interested")
 
     stats = store.outreach_stats()
@@ -849,13 +861,14 @@ def test_outreach_stats_counts_correctly(tmp_db_path: Path):
     store.close()
 
 
-def test_outreach_stats_counts_send_without_score(tmp_db_path: Path):
+def test_outreach_stats_counts_send_without_score(tmp_db_path: Path, monkeypatch):
     """A send to a lead with no score row must still count toward sent_total."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     store.upsert(_lead("p1"))
     # No upsert_score call — this lead has no score row
-    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="x")
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used="x — Jake. Reply STOP to opt out.")
     stats = store.outreach_stats()
     assert stats["sent_total"] == 1
     # sent_lane1 and sent_lane3 are both 0 because the lane is unknown
@@ -950,8 +963,9 @@ def test_consent_basis_backfilled_from_source(tmp_db_path: Path):
     store.close()
 
 
-def test_outreach_stats_drafts_pending_excludes_sent_and_optouts(tmp_db_path: Path):
+def test_outreach_stats_drafts_pending_excludes_sent_and_optouts(tmp_db_path: Path, monkeypatch):
     """drafts_pending counts cached drafts MINUS sent MINUS opted-out."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
     store = LeadStore(tmp_db_path)
     store.open()
     # Three drafts: one pending, one sent, one opted-out
@@ -962,7 +976,7 @@ def test_outreach_stats_drafts_pending_excludes_sent_and_optouts(tmp_db_path: Pa
             lane="lane1", qualified=True, score=80,
         )
         store.upsert_outreach_draft(pid, lane="lane1", sms_body="x", model_id="m")
-    store.mark_sent("b", sent_via="manual_sms", sms_body_used="x")
+    store.mark_sent("b", sent_via="manual_sms", sms_body_used="x — Jake. Reply STOP to opt out.")
     store.mark_optout("c")
     stats = store.outreach_stats()
     assert stats["drafts_pending"] == 1
@@ -992,4 +1006,61 @@ def test_outreach_stats_drafts_pending_excludes_scoreless_drafts(tmp_db_path: Pa
     queue = list(store.iter_pending_drafts(limit=10))
     assert len(queue) == 1
     assert queue[0][0].place_id == "with_score"
+    store.close()
+
+
+def test_mark_sent_raises_compliance_error_on_non_compliant_body(
+    tmp_db_path: Path, monkeypatch
+):
+    """mark_sent must refuse to insert a body that doesn't end with the
+    canonical CASL tail, raising ComplianceError."""
+    from trades_agency.leadgen.database import ComplianceError
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    with pytest.raises(ComplianceError, match="canonical CASL tail"):
+        store.mark_sent(
+            "p1",
+            sent_via="manual_sms",
+            sms_body_used="Hi - random body without proper tail",
+        )
+    # Nothing was written
+    assert store.get_send("p1") is None
+    store.close()
+
+
+def test_mark_sent_accepts_compliant_body(tmp_db_path: Path, monkeypatch):
+    """A body ending with the canonical tail passes the guard and inserts."""
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    body = "Hi p1 - quick chat? — Jake. Reply STOP to opt out."
+    inserted = store.mark_sent(
+        "p1", sent_via="manual_sms", sms_body_used=body,
+    )
+    assert inserted is True
+    assert store.get_send("p1") is not None
+    store.close()
+
+
+def test_mark_sent_force_does_not_bypass_compliance(
+    tmp_db_path: Path, monkeypatch
+):
+    """--force lets an operator overwrite a prior send, but it does NOT
+    bypass CASL compliance. Force + bad body = ComplianceError."""
+    from trades_agency.leadgen.database import ComplianceError
+    monkeypatch.setenv("OUTREACH_SENDER_NAME", "Jake")
+    store = LeadStore(tmp_db_path)
+    store.open()
+    store.upsert(_lead("p1"))
+    good_body = "Hi p1 - chat? — Jake. Reply STOP to opt out."
+    store.mark_sent("p1", sent_via="manual_sms", sms_body_used=good_body)
+    with pytest.raises(ComplianceError):
+        store.mark_sent(
+            "p1", sent_via="imessage",
+            sms_body_used="Bad body, no tail",
+            force=True,
+        )
     store.close()
