@@ -1,0 +1,19 @@
+{
+  "id": "template-water-damage",
+  "name": "Template Water Damage Co.",
+  "city": "Toronto",
+  "phone": "+14165550110",
+  "services": [
+    {"name": "Emergency water extraction (assessment + start)", "base_price_cad": 350, "duration_min": 90},
+    {"name": "Mold inspection", "base_price_cad": 250, "duration_min": 60},
+    {"name": "Structural drying setup", "base_price_cad": 500, "duration_min": 120},
+    {"name": "Insurance claim consult", "base_price_cad": 0, "duration_min": 30}
+  ],
+  "hours_weekday": "08:00-18:00",
+  "hours_saturday": "09:00-15:00",
+  "hours_sunday": null,
+  "emergency_24_7": true,
+  "service_area": ["Toronto", "North York", "Etobicoke", "Scarborough", "East York"],
+  "escalation_phone": "+14165550111",
+  "persona_notes": "TEMPLATE — replace name/phone/persona_notes before demoing to a real lead. Restoration work is usually insurance-driven; mention 'we work with all major insurers' if asked. Most calls are emergencies (burst pipe, sewer backup, flood). Speed matters: if the caller is in active flooding, prioritize getting a crew dispatched over fully completing the booking."
+}

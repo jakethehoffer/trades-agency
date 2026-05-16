@@ -1,0 +1,19 @@
+{
+  "id": "template-locksmith",
+  "name": "Template Locksmith Services",
+  "city": "Toronto",
+  "phone": "+14165550140",
+  "services": [
+    {"name": "Emergency lockout", "base_price_cad": 125, "duration_min": 30},
+    {"name": "Rekey existing lock", "base_price_cad": 95, "duration_min": 30},
+    {"name": "New deadbolt install", "base_price_cad": 175, "duration_min": 45},
+    {"name": "Security consultation", "base_price_cad": 0, "duration_min": 30}
+  ],
+  "hours_weekday": "08:00-20:00",
+  "hours_saturday": "09:00-18:00",
+  "hours_sunday": "10:00-16:00",
+  "emergency_24_7": true,
+  "service_area": ["Toronto", "North York", "Etobicoke", "Scarborough", "East York"],
+  "escalation_phone": "+14165550141",
+  "persona_notes": "TEMPLATE — replace name/phone/persona_notes before demoing. Lockouts are typically the highest-volume call type and are time-critical; if a caller is locked out and stranded, prioritize fast dispatch over collecting full details. Smart-lock installs and high-security cylinders (Medeco, Mul-T-Lock) are upsell territory worth flagging to the owner."
+}

@@ -1,0 +1,18 @@
+{
+  "id": "template-appliance-repair",
+  "name": "Template Appliance Repair",
+  "city": "Toronto",
+  "phone": "+14165550150",
+  "services": [
+    {"name": "Service call / diagnostic", "base_price_cad": 110, "duration_min": 45},
+    {"name": "Repair labor (parts extra)", "base_price_cad": 165, "duration_min": 60},
+    {"name": "Estimate visit (waived if work proceeds)", "base_price_cad": 95, "duration_min": 30}
+  ],
+  "hours_weekday": "08:00-18:00",
+  "hours_saturday": "09:00-15:00",
+  "hours_sunday": null,
+  "emergency_24_7": false,
+  "service_area": ["Toronto", "North York", "Etobicoke", "Scarborough", "East York"],
+  "escalation_phone": "+14165550151",
+  "persona_notes": "TEMPLATE — replace name/phone/persona_notes before demoing. Common brands: Whirlpool, LG, Samsung, GE, Frigidaire, Bosch, Maytag. The diagnostic fee is typically applied toward the repair if the customer proceeds. For older appliances (10+ years), be honest if a repair isn't economical — that trust earns return business."
+}

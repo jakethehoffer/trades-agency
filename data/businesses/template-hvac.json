@@ -1,0 +1,19 @@
+{
+  "id": "template-hvac",
+  "name": "Template HVAC Services",
+  "city": "Toronto",
+  "phone": "+14165550120",
+  "services": [
+    {"name": "Furnace diagnostic", "base_price_cad": 180, "duration_min": 60},
+    {"name": "AC service / tune-up", "base_price_cad": 165, "duration_min": 60},
+    {"name": "Furnace install consult", "base_price_cad": 0, "duration_min": 30},
+    {"name": "Heat pump consult", "base_price_cad": 0, "duration_min": 30}
+  ],
+  "hours_weekday": "08:00-18:00",
+  "hours_saturday": "09:00-15:00",
+  "hours_sunday": null,
+  "emergency_24_7": true,
+  "service_area": ["Toronto", "North York", "Etobicoke", "Scarborough", "East York"],
+  "escalation_phone": "+14165550121",
+  "persona_notes": "TEMPLATE — replace name/phone/persona_notes before demoing. HVAC peak seasons: Dec-Feb (heating) and Jul-Aug (cooling). Install consults are typically free because they convert to paid jobs. If the caller reports 'no heat' in winter or 'no AC' in a heatwave, treat as emergency and route to the 24/7 escalation line."
+}

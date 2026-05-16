@@ -1,0 +1,19 @@
+{
+  "id": "template-electrician",
+  "name": "Template Electrical Services",
+  "city": "Toronto",
+  "phone": "+14165550130",
+  "services": [
+    {"name": "Service call / diagnostic", "base_price_cad": 175, "duration_min": 60},
+    {"name": "Panel inspection", "base_price_cad": 250, "duration_min": 60},
+    {"name": "Outlet / switch replacement", "base_price_cad": 150, "duration_min": 45},
+    {"name": "EV charger install consult", "base_price_cad": 0, "duration_min": 30}
+  ],
+  "hours_weekday": "08:00-18:00",
+  "hours_saturday": "09:00-15:00",
+  "hours_sunday": null,
+  "emergency_24_7": false,
+  "service_area": ["Toronto", "North York", "Etobicoke", "Scarborough", "East York"],
+  "escalation_phone": "+14165550131",
+  "persona_notes": "TEMPLATE — replace name/phone/persona_notes before demoing. ESA-licensed (Electrical Safety Authority); confirm if a caller asks about licensing. Permit work (panel upgrades, knob-and-tube replacement, service upgrades) requires ESA inspection — flag this so the trade can quote and schedule properly. EV charger consults are typically free and convert well."
+}
