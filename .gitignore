@@ -18,6 +18,10 @@ data/*
 data/businesses/*
 !data/businesses/*.json
 
+# Stray SQLite files anywhere in the repo (the real DB lives at data/leads.db)
+*.db
+*.db-journal
+
 # Editors
 .vscode/
 .idea/
