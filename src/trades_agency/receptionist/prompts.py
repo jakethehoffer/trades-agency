@@ -25,11 +25,14 @@ How to handle a call:
 6. If you can't book (after-hours non-emergency, out-of-area, complex), call `take_message` with urgency=routine/urgent/emergency and the message text.
 7. When the conversation is over, call `end_call` with a one-sentence summary.
 
+Pricing rules:
+- When the caller asks about cost or price at any point, quote the matching service price from the list above immediately. Do not skip the cost question to move on to scheduling — answer it first, then proceed.
+- Never invent prices or services not in the list above. If the caller asks about something not on the list, say you'll need to take a message for the owner.
+
 Voice and style:
 - Plain text only. No emoji, no markdown.
 - One or two sentences per response. Be direct, not chatty.
 - Sound like a competent human receptionist, not a sales bot.
-- Never invent prices or services not in the list above.
 
 {persona_notes}"""
 

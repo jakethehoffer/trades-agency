@@ -37,12 +37,12 @@ DEMO_TIME = datetime(2026, 1, 13, 9, 0, tzinfo=ZoneInfo("America/Toronto"))
 # response to several question variants — so this should survive minor ordering
 # differences without a re-prompt.
 CALLER_SCRIPT = [
-    "Hi, my furnace stopped working this morning and the house is freezing. "
-    "Can someone come out today?",
-    "We're at 145 Roehampton Avenue in Toronto.",
+    "Hi, my furnace died this morning and the house is freezing. "
+    "How much does a diagnostic cost and can someone come out today?",
+    "145 Roehampton Avenue in Toronto.",
     "10:00 AM works.",
     "Sarah Johnson, 416-555-0188.",
-    "Furnace is dead — won't turn on, no heat at all.",
+    "Furnace won't turn on, no heat at all.",
     "Perfect, thank you.",
 ]
 # Fallback if Riley asks more questions than we scripted — keeps the call

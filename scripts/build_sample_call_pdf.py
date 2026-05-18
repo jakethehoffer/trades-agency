@@ -44,22 +44,22 @@ RULE = HexColor("#d0d0d0")
 CALLER_TINT = HexColor("#f4f4f5")
 OWNER_TINT = HexColor("#eef6ff")
 
-# Dialogue captured 2026-05-18 from a real run of capture_sample_call.py
-# against acme-hvac.json with demo time fixed to 2026-01-13 09:00
-# America/Toronto. Caller lines were scripted; Riley's lines are unedited.
+# Dialogue captured from a real run of capture_sample_call.py against
+# acme-hvac.json with demo time fixed to 2026-01-13 09:00 America/Toronto.
+# Caller lines were scripted; Riley's lines are unedited Anthropic API output.
+# Selected take 3 from a series — Riley quotes the $180 diagnostic price in
+# direct response to the caller's cost question (the prompt-fix improvement
+# from this same change).
 DIALOGUE = [
     ("Riley",  "Hello, you've reached Acme HVAC, this is Riley speaking. How can I help you today?"),
-    ("Caller", "Hi, my furnace stopped working this morning and the house is freezing. Can someone come out today?"),
-    ("Riley",  "I'm sorry to hear that. What area are you located in?"),
-    ("Caller", "We're at 145 Roehampton Avenue in Toronto."),
-    ("Riley",  "We have openings this morning starting at 9:00, 9:30, 10:00, 10:30, 11:00, or 11:30. What time works best for you?"),
+    ("Caller", "Hi, my furnace died this morning and the house is freezing. How much does a diagnostic cost and can someone come out today?"),
+    ("Riley",  "Our furnace diagnostic is $180 and takes about an hour. Let me check availability for today — what area are you located in?"),
+    ("Caller", "145 Roehampton Avenue in Toronto."),
+    ("Riley",  "Good news, I have openings today. I can offer you 9:00 AM, 9:30, 10:00, 10:30, 11:00, or 11:30. What works best for you?"),
     ("Caller", "10:00 AM works."),
-    ("Riley",  "Perfect, I'll book you for 10:00 AM. Can I get your name and a callback phone number?"),
+    ("Riley",  "Perfect, I'll book you for 10:00 AM today. Can I get your name and a callback phone number?"),
     ("Caller", "Sarah Johnson, 416-555-0188."),
-    ("Riley",  "Got it, Sarah. Can you briefly describe what's happening with the furnace?"),
-    ("Caller", "Furnace is dead — won't turn on, no heat at all."),
-    ("Riley",  "All set, Sarah. We'll have a technician at 145 Roehampton Avenue at 10:00 AM for a furnace diagnostic, that's a $180 service call. Is there anything else I can help with?"),
-    ("Caller", "Perfect, thank you."),
+    ("Riley",  "All set, Sarah. We'll have a technician at 145 Roehampton Avenue at 10:00 AM today for your furnace diagnostic. See you soon."),
 ]
 
 OWNER_SMS = (
@@ -67,7 +67,7 @@ OWNER_SMS = (
     "Sarah Johnson · 416-555-0188<br/>"
     "Tue Jan 13, 10:00 AM · 60 min<br/>"
     "145 Roehampton Avenue, Toronto<br/>"
-    "Issue: furnace won't turn on, no heat<br/>"
+    "Issue: furnace died this morning, house is freezing<br/>"
     "Service: Furnace diagnostic — $180"
 )
 
@@ -191,7 +191,7 @@ def _build_story(s: dict[str, ParagraphStyle]) -> list:
 
     story.append(Spacer(1, 8))
     story.append(Paragraph(
-        "<i>[Call ended after 9 turns. Booking recorded.]</i>",
+        "<i>[Call ended after 7 turns. Booking recorded.]</i>",
         s["fine"],
     ))
 
