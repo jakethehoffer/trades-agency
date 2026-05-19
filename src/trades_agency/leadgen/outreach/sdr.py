@@ -1,7 +1,12 @@
 """Claude API integration for AI SDR SMS draft generation.
 
-Uses the Anthropic Python SDK with prompt caching (cache_control: ephemeral)
-to amortize the system prompt across a batch.
+Uses the trades_agency ClaudeHelper which dispatches per-call to
+either the Anthropic SDK (pay-per-call) or the Claude Agent SDK
+(billed against the operator's Max subscription) based on
+``TRADES_AGENCY_LLM_BACKEND``. See ``trades_agency.llm.helper`` for
+the dispatch contract. Prompt caching (cache_control: ephemeral) is
+preserved on the API path to amortize the system prompt across a
+batch; the Agent SDK manages caching internally.
 
 Public surface:
   - assemble_user_message(lead, enrichment, score_row) -> str
@@ -16,6 +21,8 @@ import logging
 from anthropic import Anthropic
 from dotenv import load_dotenv
 
+from trades_agency.llm import ClaudeHelper, DEFAULT_MODEL
+
 from ..models import Lead
 from .prompts import LANE1_SYSTEM_PROMPT, LANE3_SYSTEM_PROMPT, SENDER_NAME
 
@@ -26,7 +33,9 @@ from .prompts import LANE1_SYSTEM_PROMPT, LANE3_SYSTEM_PROMPT, SENDER_NAME
 # let that empty value win over the real key in .env.
 load_dotenv(override=True)
 
-CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+# Re-exported from the helper module so existing imports
+# (``from .sdr import CLAUDE_MODEL``) keep working unchanged.
+CLAUDE_MODEL = DEFAULT_MODEL
 MAX_TOKENS = 200
 SMS_TARGET_MAX_CHARS = 160
 SMS_HARD_MAX_CHARS = 320
@@ -140,23 +149,21 @@ def generate_sms_draft(
     system_prompt = _select_system_prompt(lane)
     user_message = assemble_user_message(lead, enrichment, score_row)
 
-    if client is None:
-        client = Anthropic()
-
-    response = client.messages.create(
+    # When tests inject ``client=mock`` we want the API path so the
+    # mock controls the response shape. Otherwise the helper reads
+    # TRADES_AGENCY_LLM_BACKEND -- API by default, agent_sdk when the
+    # operator flips it (no API credit consumed in that case).
+    helper = ClaudeHelper(
+        client=client,
         model=CLAUDE_MODEL,
+        call_site="leadgen.outreach.sdr",
+    )
+    body = helper.complete_with_system_cache(
+        system=system_prompt,
+        user=user_message,
         max_tokens=MAX_TOKENS,
-        system=[
-            {
-                "type": "text",
-                "text": system_prompt,
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[{"role": "user", "content": user_message}],
     )
 
-    body = response.content[0].text.strip()
     if len(body) > SMS_HARD_MAX_CHARS:
         body = body[:SMS_HARD_MAX_CHARS]
     body = _ensure_compliance(body, SENDER_NAME)
