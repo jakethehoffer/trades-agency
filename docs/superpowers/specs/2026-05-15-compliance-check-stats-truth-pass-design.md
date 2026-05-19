@@ -15,7 +15,7 @@ Close the two gaps Plan 10 left behind:
    silently. This is the carry-over risk Plan 10 final review flagged.
 2. **`outreach_stats` still lies, in a different way.** Plan 10 fixed
    `drafts_available` → `drafts_pending`. But `replies_received` counts total
-   reply messages, not unique replying leads — LB Heating's two messages
+   reply messages, not unique replying leads — one lead's two messages
    (unclear → STOP) inflate the count by 1, and the Plan 6 smoke-test reply
    pollutes the "interested" bucket. Operator dashboard says
    `4 replies / 21% reply rate` when the truth is 2 real leads replied /
@@ -327,7 +327,7 @@ Then verify with `outreach stats`:
 ```
 Drafts pending:     2     ← was 0 (3e Electrical + Advantage Pest return to queue)
 Sent:               18    ← was 19
-Leads replied:      2     ← was inflated to 3 by smoke (only Patel + LB are real)
+Leads replied:      2     ← was inflated to 3 by smoke (only the 2 real opt-outs remain)
 Reply messages:     3     ← was 4 (smoke "interested" row gone)
   interested:       0     ← was 1 (smoke)
   not_interested:   0
@@ -468,7 +468,7 @@ def test_outreach_stats_returns_leads_replied_distinct(
             pid, sent_via="manual_sms",
             sms_body_used=f"Hi {pid} - chat? — Jake. Reply STOP to opt out.",
         )
-    # Lead 'a' replies twice (unclear → opted_out, like LB Heating did)
+    # Lead 'a' replies twice (unclear → opted_out — the real engaged-then-STOP pattern)
     store.log_reply("a", outcome="unclear", body="will get back")
     store.log_reply("a", outcome="opted_out", body="STOP")
     # Lead 'b' replies once

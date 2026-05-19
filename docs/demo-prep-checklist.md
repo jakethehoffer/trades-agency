@@ -30,7 +30,7 @@ Pest control is not templated (only 1 of 18 leads, low priority).
    ```
 
    Where `<lead-slug>` is a short kebab-case id derived from the lead's name
-   (e.g. `dki-toronto-midtown`, `kronos-electrical`). Must be filesystem-safe
+   (e.g. `acme-water-damage`, `northside-electrical`). Must be filesystem-safe
    and match the `id` field inside the JSON.
 
 2. Open the new file and change exactly four things (in this order):

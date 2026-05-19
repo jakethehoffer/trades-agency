@@ -1090,7 +1090,7 @@ def test_outreach_stats_returns_leads_replied_distinct(
             pid, sent_via="manual_sms",
             sms_body_used=f"Hi {pid} - chat? — Jake. Reply STOP to opt out.",
         )
-    # Lead 'a' replies TWICE (unclear then opted_out, like LB Heating did)
+    # Lead 'a' replies TWICE (unclear then opted_out — engaged-then-STOP pattern)
     store.log_reply("a", outcome="unclear", body="will get back")
     store.log_reply("a", outcome="opted_out", body="STOP")
     # Lead 'b' replies once

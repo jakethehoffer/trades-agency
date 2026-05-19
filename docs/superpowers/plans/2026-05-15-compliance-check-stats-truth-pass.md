@@ -607,7 +607,7 @@ def test_outreach_stats_returns_leads_replied_distinct(
             pid, sent_via="manual_sms",
             sms_body_used=f"Hi {pid} - chat? — Jake. Reply STOP to opt out.",
         )
-    # Lead 'a' replies TWICE (unclear then opted_out, like LB Heating did)
+    # Lead 'a' replies TWICE (unclear then opted_out — engaged-then-STOP pattern)
     store.log_reply("a", outcome="unclear", body="will get back")
     store.log_reply("a", outcome="opted_out", body="STOP")
     # Lead 'b' replies once
@@ -911,7 +911,7 @@ Reply messages:     4  (across 3 unique leads)
 Opt-out list size:  3
 ```
 
-The `3 unique leads` here counts 3e Electrical (smoke), Patel (real), LB (real). The `1 interested` is the smoke reply. After cleanup these drop.
+The `3 unique leads` here counts one smoke-test lead plus the two real opt-out replies. The `1 interested` is the smoke reply. After cleanup these drop.
 
 Record the pre-cleanup numbers.
 
@@ -997,7 +997,7 @@ Opt-out list size:  2
 Key changes from the BEFORE snapshot:
 - `Drafts pending: 0 → 2` (3e Electrical + Advantage Pest return to queue)
 - `Sent: 19 → 18` (3e Electrical smoke send deleted)
-- `Leads replied: 3 → 2` (3e Electrical smoke reply deleted; only Patel + LB remain)
+- `Leads replied: 3 → 2` (smoke reply deleted; only the 2 real opt-outs remain)
 - `Reply messages: 4 → 3` (the smoke "interested" message deleted)
 - `interested: 1 → 0` (smoke "ok tell me more" was the only "interested")
 - `Opt-out list size: 3 → 2` (Advantage Pest smoke optout deleted)

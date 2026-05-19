@@ -25,3 +25,6 @@ data/businesses/*
 # Editors
 .vscode/
 .idea/
+
+# Cross-agent session sync (local only, contains session history)
+.ai-sync/
